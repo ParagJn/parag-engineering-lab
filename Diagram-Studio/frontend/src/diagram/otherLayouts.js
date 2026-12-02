@@ -1,9 +1,9 @@
-import { FONT, TYPE } from './theme'
+import { TYPE } from './theme'
 import { snap4, textWidth, wrapText } from './measure'
 
 // ---------- sequence ----------
 
-export function layoutSequence(spec) {
+export function layoutSequence(spec, FONT) {
   const people = spec.participants
   const index = new Map(people.map((p, i) => [p.id, i]))
   const boxes = people.map((p) => {
@@ -63,7 +63,7 @@ const COL = 188
 const LABEL_LINE = 17
 const DETAIL_LINE = 15
 
-export function layoutTimeline(spec) {
+export function layoutTimeline(spec, FONT) {
   const inner = COL - 28
   const axisY = 44
   const events = spec.events.map((event, i) => {
@@ -88,7 +88,7 @@ export function layoutTimeline(spec) {
 const PLOT_W = 560
 const PLOT_H = 440
 
-export function layoutQuadrant(spec) {
+export function layoutQuadrant(spec, FONT) {
   const yLabelW = Math.max(textWidth(spec.y_axis.low, TYPE.sub, FONT.mono), textWidth(spec.y_axis.high, TYPE.sub, FONT.mono))
   const left = Math.ceil(30 + yLabelW + 12)
   const top = 8

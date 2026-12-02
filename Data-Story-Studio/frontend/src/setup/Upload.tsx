@@ -4,7 +4,7 @@ import { fmtDateTime, fmtValue } from "../lib/format";
 import type { DatasetListItem } from "../lib/types";
 import { IconTrash, IconUpload, Spinner } from "../dashboard/icons";
 
-export function Upload({ onLoaded, onOpen, llm }: { onLoaded: (id: string) => void; onOpen: (id: string) => void; llm: boolean | null }) {
+export function Upload({ onLoaded, onOpen, onOpenAnalysis, llm }: { onLoaded: (id: string) => void; onOpen: (id: string) => void; onOpenAnalysis: (id: string) => void; llm: boolean | null }) {
   const [drag, setDrag] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -134,6 +134,10 @@ export function Upload({ onLoaded, onOpen, llm }: { onLoaded: (id: string) => vo
                 {r.stage === "dashboard" ? (
                   <button onClick={() => onOpen(r.id)} className="px-2.5 py-1.5 rounded-lg bg-ink text-white text-[12.5px] font-medium whitespace-nowrap">
                     View dashboard
+                  </button>
+                ) : r.stage === "analysis" ? (
+                  <button onClick={() => onOpenAnalysis(r.id)} className="px-2.5 py-1.5 rounded-lg bg-ink text-white text-[12.5px] font-medium whitespace-nowrap">
+                    View analysis
                   </button>
                 ) : (
                   <span className="text-[11px] text-muted">{r.stage}</span>

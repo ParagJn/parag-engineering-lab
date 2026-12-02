@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Meeting Room Booking – My Reservations</title>
+  <link rel="stylesheet" href="/shared.css" />
+  <style>
+    #res-body { padding: 0; }
+    #res-body .state-loading,
+    #res-body .state-empty { padding: 16px; }
+  </style>
+</head>
+<body>
+
+<!-- Top bar -->
+<header class="topbar" role="banner">
+  <div class="page-wrap" style="display:flex;align-items:center;justify-content:space-between;width:100%;max-width:1040px;margin:0 auto;padding:0">
+    <span class="topbar-title">Meeting Room Booking</span>
+    <nav class="topbar-nav" aria-label="Main navigation">
+      <a href="/staff/" class="nav-link other">Browse Rooms</a>
+      <a href="/staff/my-reservations.html" class="nav-link current" aria-current="page">My Reservations</a>
+    </nav>
+  </div>
+</header>
+
+<div class="page-wrap">
+
+  <!-- Notice area -->
+  <div id="notice-area" role="region" aria-label="Notifications"></div>
+
+  <main class="content">
+
+    <section class="panel" id="res-panel" aria-busy="true">
+      <h2 class="panel-header">My Reservations</h2>
+      <div id="res-body">
+        <p class="state-loading">Loading…</p>
+      </div>
+    </section>
+
+  </main>
+</div><!-- /.page-wrap -->
+
+<script src="/shared.js"></script>
+<script>
+  const resPanel = document.getElementById("res-panel");
+  const resBody  = document.getElementById("res-body");
+
+  async function loadReservations() {
+    resPanel.setAttribute("aria-busy", "true");
+    resBody.innerHTML = '<p class="state-loading">Loading…</p>';
+
+    const { status, data } = await apiCall("GET", "/api/reservations/mine", null);
+    resPanel.removeAttribute("aria-busy");
+
+    if (status === 200 && data) {
+      renderReservations(data.reservations ?? []);
+    } else {
+      resBody.innerHTML = "";
+      showNotice("error", "Error",
+        data?.reason ?? "Something went wrong. Please try again.",
+        null, null, null);
+    }
+  }
+
+  function renderReservations(reservations) {
+    if (!reservations.length) {
+      resBody.innerHTML = '<p class="state-empty">You have no reservations.</p>';
+      return;
+    }
+    let rows = "";
+    for (const r of reservations) {
+      const date  = r.reservation_date ?? r.date ?? "";
+      const label = `Cancel booking for ${escHtml(r.room_name)} on ${escHtml(date)}`;
+      rows += `<tr>
+        <td><strong>${escHtml(r.room_name)}</strong></td>
+        <td>${escHtml(date)}</td>
+        <td>${escHtml(r.start_time)}</td>
+        <td>${escHtml(r.end_time)}</td>
+        <td>
+          <button class="btn btn-danger btn-cancel"
+                  data-id="${r.reservation_id}"
+                  aria-label="${label}">Cancel Booking</button>
+        </td>
+      </tr>`;
+    }
+    resBody.innerHTML = `
+      <table class="data-table" role="table" aria-label="My Reservations">
+        <thead><tr>
+          <th scope="col">Room</th>
+          <th scope="col">Date</th>
+          <th scope="col">Start</th>
+          <th scope="col">End</th>
+          <th scope="col">Action</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+
+    resBody.querySelectorAll(".btn-cancel").forEach(btn =>
+      btn.addEventListener("click", () => cancelReservation(parseInt(btn.dataset.id, 10), btn))
+    );
+  }
+
+  async function cancelReservation(id, btn) {
+    btn.disabled = true;
+    const { status, data } = await apiCall("DELETE", `/api/reservations/${id}`, null);
+
+    if (status === 200) {
+      showNotice("success", "Confirmation",
+        "Reservation cancelled. The room is now free for this slot.",
+        null, null, null);
+      await loadReservations();
+    } else {
+      const reason = data?.reason ?? "Something went wrong. Please try again.";
+      showNotice("error", "Cancellation Failed", reason, null, null, null);
+      if (status === 404) {
+        await loadReservations(); // refresh in case it was already cancelled
+      } else {
+        btn.disabled = false;
+      }
+    }
+  }
+
+  loadReservations();
+</script>
+</body>
+</html>
+            <th scope="col">Date</th>
+            <th scope="col">Start</th>
+            <th scope="col">End</th>
+            <th scope="col">Action</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+
+    resBody.querySelectorAll(".btn-cancel").forEach(btn => {
+      btn.addEventListener("click", () => cancelReservation(parseInt(btn.dataset.id, 10), btn));
+    });
+  }
+
+  async function cancelReservation(id, btn) {
+    btn.disabled = true;
+    const { status, data } = await apiCall("DELETE", `/api/reservations/${id}`, null);
+
+    if (status === 200) {
+      showNotice(
+        "success",
+        "Confirmation",
+        "Reservation cancelled. The room is now free for this slot.",
+        null, null, null
+      );
+      await loadReservations();
+    } else {
+      const reason = data?.reason ?? "Something went wrong. Please try again.";
+      showNotice("error", "Cancellation Failed", reason, null, null, null);
+      if (status === 404) {
+        await loadReservations();
+      } else {
+        btn.disabled = false;
+      }
+    }
+  }
+
+  loadReservations();
+</script>
+</body>
+</html>

@@ -18,6 +18,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from config import get_settings
+import analysis
 import brief
 import deck
 import maps
@@ -59,6 +60,7 @@ def _summary(ds) -> dict:
         "setup": st.get("setup"),
         "scopes": [{k: s[k] for k in ("id", "label", "rows", "tables", "joins", "time")} for s in st.get("scopes") or []],
         "dashboards": list((st.get("dashboards") or {}).keys()),
+        "analyses": list((st.get("analyses") or {}).keys()),
         "min_rows": get_settings().min_rows,
         "example": bool(st.get("example")),
         "refresh": st.get("refresh"),
@@ -396,6 +398,29 @@ def setup(ds_id: str, req: SetupReq):
     with ds.lock:
         scopes = apply_setup(ds, {**req.model_dump(exclude={"manual_links"}), "manual_links": links})
     return {**_summary(ds), "scopes": [{k: s[k] for k in ("id", "label", "rows", "tables", "joins", "time")} for s in scopes]}
+
+
+@app.post("/api/datasets/{ds_id}/analysis/{scope_id}")
+def make_analysis(ds_id: str, scope_id: str):
+    """A plain data analysis (no dashboard, no model call); saved on the dataset so reopening it is instant."""
+    ds = _ds(ds_id)
+    scope = _scope(ds, scope_id)
+    try:
+        result = analysis.analyse(ds, scope)
+    except (RecipeError, QueryError) as err:
+        _fail(err)
+    ds.state.setdefault("analyses", {})[scope["id"]] = result
+    ds.save()
+    return result
+
+
+@app.get("/api/datasets/{ds_id}/analysis/{scope_id}")
+def get_analysis(ds_id: str, scope_id: str):
+    ds = _ds(ds_id)
+    found = (ds.state.get("analyses") or {}).get(scope_id)
+    if not found:
+        raise HTTPException(404, "Analysis not run yet")
+    return found
 
 
 @app.post("/api/datasets/{ds_id}/dashboards/{scope_id}")

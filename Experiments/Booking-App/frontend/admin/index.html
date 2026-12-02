@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Meeting Room Booking – Room Maintenance (Admin)</title>
+  <link rel="stylesheet" href="/shared.css" />
+  <style>
+    #rooms-body { padding: 0; }
+    #rooms-body .state-loading,
+    #rooms-body .state-empty { padding: 16px; }
+    .inp-rename {
+      font-family: inherit;
+      font-size: var(--sz-body);
+      color: var(--navy);
+      border: 1px solid var(--slate);
+      border-radius: 4px;
+      padding: 5px 8px;
+      width: 160px;
+    }
+    .inp-rename:focus-visible {
+      outline: 2px solid var(--blue);
+      outline-offset: 1px;
+      border-color: var(--blue);
+    }
+  </style>
+</head>
+<body>
+
+<!-- Top bar (no nav links on admin page) -->
+<header class="topbar" role="banner">
+  <div class="page-wrap" style="display:flex;align-items:center;width:100%;max-width:1040px;margin:0 auto;padding:0">
+    <span class="topbar-title">Meeting Room Booking – Room Maintenance (Admin)</span>
+  </div>
+</header>
+
+<div class="page-wrap">
+
+  <!-- Notice area -->
+  <div id="notice-area" role="region" aria-label="Notifications"></div>
+
+  <main class="content">
+
+    <!-- Add New Room -->
+    <section class="panel" aria-label="Add New Room">
+      <h2 class="panel-header">Add New Room</h2>
+      <div class="panel-body">
+        <form id="add-form" novalidate>
+          <div class="form-row">
+            <div class="field">
+              <label for="inp-room-name">Room Name:</label>
+              <input id="inp-room-name" type="text"
+                     required aria-required="true"
+                     aria-describedby="err-room-name"
+                     placeholder="e.g. Room 4.2"
+                     style="min-width:220px" />
+              <span class="field-error" id="err-room-name" role="alert"></span>
+            </div>
+            <div class="field" style="justify-content:flex-end;padding-bottom:14px">
+              <button type="submit" id="btn-add" class="btn btn-primary">Add Room</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- Existing Rooms -->
+    <section class="panel" id="rooms-panel" aria-busy="true">
+      <h2 class="panel-header">Existing Rooms</h2>
+      <div id="rooms-body">
+        <p class="state-loading">Loading…</p>
+      </div>
+    </section>
+
+  </main>
+</div><!-- /.page-wrap -->
+
+<script src="/shared.js"></script>
+<script>
+  // Rooms retired during this page visit (room_id → { name })
+  const retiredThisVisit = new Map();
+
+  const roomsPanel = document.getElementById("rooms-panel");
+  const roomsBody  = document.getElementById("rooms-body");
+  const addForm    = document.getElementById("add-form");
+  const btnAdd     = document.getElementById("btn-add");
+  const inpRoomName = document.getElementById("inp-room-name");
+
+  // ── Load room list (API-001) ──────────────────────────────────────────
+  async function loadRooms() {
+    roomsPanel.setAttribute("aria-busy", "true");
+    roomsBody.innerHTML = '<p class="state-loading">Loading…</p>';
+    const { status, data } = await apiCall("GET", "/api/rooms", null);
+    roomsPanel.removeAttribute("aria-busy");
+    if (status !== 200 || !data) {
+      roomsBody.innerHTML = "";
+      showNotice("error", "Error", "Something went wrong. Please try again.", null, null, null);
+      return;
+    }
+    renderRooms(data.rooms ?? []);
+  }
+
+  function renderRooms(active) {
+    // Append rooms retired during this visit so history is visible (HFS-004 spec)
+    const retiredRows = [...retiredThisVisit.entries()].map(([id, info]) =>
+      ({ room_id: id, name: info.name, _retired: true })
+    );
+    const all = [...active.map(r => ({ ...r, _retired: false })), ...retiredRows];
+
+    if (!all.length) {
+      roomsBody.innerHTML = '<p class="state-empty">There are no rooms yet.</p>';
+      return;
+    }
+
+    let html = "";
+    for (const room of all) {
+      if (room._retired) {
+        html += `<tr>
+          <td class="retired-name">${escHtml(room.name)}</td>
+          <td colspan="2">
+            <span class="pill pill-retired">Retired</span>
+            <span class="history-note">History preserved</span>
+          </td>
+          <td></td>
+        </tr>`;
+      } else {
+        const rid   = room.room_id;
+        const rname = escHtml(room.name);
+        html += `<tr id="room-row-${rid}">
+          <td>${rname}</td>
+          <td>
+            <input class="inp-rename" type="text"
+                   id="rename-${rid}"
+                   aria-label="New name for ${rname}" />
+          </td>
+          <td>
+            <button class="btn btn-primary btn-rename" data-id="${rid}"
+                    aria-label="Rename ${rname}">Rename</button>
+          </td>
+          <td>
+            <button class="btn btn-danger btn-retire" data-id="${rid}" data-name="${rname}"
+                    aria-label="Retire ${rname}">Retire</button>
+          </td>
+        </tr>`;
+      }
+    }
+
+    roomsBody.innerHTML = `
+      <table class="data-table" role="table" aria-label="Existing Rooms">
+        <thead><tr>
+          <th scope="col">Current Name</th>
+          <th scope="col">Rename To</th>
+          <th scope="col">Action</th>
+          <th scope="col">Retire Room</th>
+        </tr></thead>
+        <tbody>${html}</tbody>
+      </table>`;
+
+    roomsBody.querySelectorAll(".btn-rename").forEach(btn =>
+      btn.addEventListener("click", () => renameRoom(parseInt(btn.dataset.id, 10), btn))
+    );
+    roomsBody.querySelectorAll(".btn-retire").forEach(btn =>
+      btn.addEventListener("click", () => retireRoom(parseInt(btn.dataset.id, 10), btn.dataset.name, btn))
+    );
+  }
+
+  // ── Add room (API-006) ─────────────────────────────────────────────
+  addForm.addEventListener("submit", async e => {
+    e.preventDefault();
+    document.getElementById("err-room-name").textContent = "";
+    const name = inpRoomName.value.trim();
+    if (!name) {
+      document.getElementById("err-room-name").textContent = "Please fill in this field.";
+      return;
+    }
+    btnAdd.disabled = true;
+    const { status, data } = await apiCall("POST", "/api/admin/rooms", { name });
+    btnAdd.disabled = false;
+    if (status === 201 && data) {
+      inpRoomName.value = "";
+      showNotice("success", "Room Added", `Room added. Name: ${data.name}`, null, null, null);
+      await loadRooms();
+    } else {
+      showNotice("error", "Add Failed",
+        data?.reason ?? "Something went wrong. Please try again.",
+        null, null, null);
+    }
+  });
+
+  // ── Rename room (API-007) ──────────────────────────────────────────
+  async function renameRoom(id, btn) {
+    const inp        = document.getElementById(`rename-${id}`);
+    const retireBtn  = btn.closest("tr")?.querySelector(".btn-retire");
+    const controls   = [inp, btn, retireBtn].filter(Boolean);
+    setDisabled(controls, true);
+
+    const { status, data } = await apiCall("PATCH", `/api/admin/rooms/${id}`, { name: inp?.value ?? "" });
+    setDisabled(controls, false);
+
+    if (status === 200 && data) {
+      inp.value = "";
+      showNotice("success", "Room Renamed", `Room renamed. New name: ${data.name}`, null, null, null);
+      await loadRooms();
+    } else {
+      showNotice("error", "Rename Failed",
+        data?.reason ?? "Something went wrong. Please try again.",
+        null, null, null);
+    }
+  }
+
+  // ── Retire room (API-008) ──────────────────────────────────────────
+  async function retireRoom(id, name, btn) {
+    const inp       = document.getElementById(`rename-${id}`);
+    const renameBtn = btn.closest("tr")?.querySelector(".btn-rename");
+    const controls  = [inp, btn, renameBtn].filter(Boolean);
+    setDisabled(controls, true);
+
+    const { status, data } = await apiCall("POST", `/api/admin/rooms/${id}/retire`, null);
+
+    if (status === 200 && data) {
+      retiredThisVisit.set(id, { name: data.name });
+      showNotice("success", "Room Retired", `Room retired. Name: ${data.name}`, null, null, null);
+      await loadRooms();
+    } else {
+      setDisabled(controls, false);
+      showNotice("error", "Retire Failed",
+        data?.reason ?? "Something went wrong. Please try again.",
+        null, null, null);
+    }
+  }
+
+  loadRooms();
+</script>
+</body>
+</html>
+
+  <!-- Add New Room -->
+  <section class="panel" aria-label="Add New Room">
+    <h2 class="panel-header">Add New Room</h2>
+    <div class="panel-body">
+      <form id="add-form" novalidate>
+        <div class="form-row">
+          <div class="field">
+            <label for="inp-room-name">Room Name:</label>
+            <input id="inp-room-name" type="text" required aria-required="true"
+                   aria-describedby="err-room-name" />
+            <span class="field-error" id="err-room-name" aria-live="polite"></span>
+          </div>
+          <div class="field" style="justify-content:flex-end">
+            <button type="submit" id="btn-add" class="btn btn-primary">Add Room</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- Existing Rooms -->
+  <section class="panel" aria-label="Existing Rooms" id="rooms-panel" aria-busy="true">
+    <h2 class="panel-header">Existing Rooms</h2>
+    <div class="panel-body" id="rooms-body">
+      <p class="state-loading">Loading…</p>
+    </div>
+  </section>
+
+</main>
+
+<script src="/shared.js"></script>
+<script>
+  // Track rooms retired during this visit (by room_id → {name})
+  const retiredThisVisit = new Map();
+
+  const panel    = document.getElementById("rooms-panel");
+  const roomBody = document.getElementById("rooms-body");
+  const addForm  = document.getElementById("add-form");
+  const btnAdd   = document.getElementById("btn-add");
+  const inpName  = document.getElementById("inp-room-name");
+
+  // ── Load rooms ──────────────────────────────────────────────────────────
+  async function loadRooms() {
+    panel.setAttribute("aria-busy", "true");
+    roomBody.innerHTML = '<p class="state-loading">Loading…</p>';
+
+    const { status, data } = await apiCall("GET", "/api/rooms", null);
+    panel.removeAttribute("aria-busy");
+
+    if (status !== 200 || !data) {
+      roomBody.innerHTML = "";
+      showNotice("error", "Error", "Something went wrong. Please try again.", null, null, null);
+      return;
+    }
+
+    // Merge with retired-this-visit rooms
+    const active = data.rooms ?? [];
+    renderRooms(active);
+  }
+
+  function renderRooms(active) {
+    // Merge active rooms + rooms retired this visit
+    const retiredEntries = [...retiredThisVisit.entries()].map(([id, info]) => ({
+      room_id: id, name: info.name, retired: true,
+    }));
+    const rows = [...active.map(r => ({ ...r, retired: false })), ...retiredEntries];
+
+    if (!rows.length) {
+      roomBody.innerHTML = '<p class="state-empty">There are no rooms yet.</p>';
+      return;
+    }
+
+    let html = "";
+    for (const room of rows) {
+      if (room.retired) {
+        html += `<tr>
+          <td class="retired-name">${escHtml(room.name)}</td>
+          <td></td>
+          <td>
+            <span class="pill pill-retired">Retired</span>
+            <span class="state-empty" style="margin-left:6px;font-size:var(--sz-caption)">History preserved</span>
+          </td>
+          <td></td>
+        </tr>`;
+      } else {
+        const rid = room.room_id;
+        const rname = escHtml(room.name);
+        html += `<tr id="room-row-${rid}">
+          <td>${rname}</td>
+          <td>
+            <input type="text" class="inp-rename"
+                   id="rename-${rid}" aria-label="New name for ${rname}"
+                   style="border:1px solid var(--slate);border-radius:4px;padding:4px 8px;font-size:var(--sz-body);font-family:inherit" />
+          </td>
+          <td>
+            <button class="btn btn-primary btn-rename" data-id="${rid}"
+                    aria-label="Rename ${rname}">Rename</button>
+          </td>
+          <td>
+            <button class="btn btn-danger btn-retire" data-id="${rid}" data-name="${rname}"
+                    aria-label="Retire ${rname}">Retire</button>
+          </td>
+        </tr>`;
+      }
+    }
+
+    roomBody.innerHTML = `
+      <table class="data-table" role="table">
+        <thead>
+          <tr>
+            <th scope="col">Current Name</th>
+            <th scope="col">Rename To</th>
+            <th scope="col">Action</th>
+            <th scope="col">Retire Room</th>
+          </tr>
+        </thead>
+        <tbody>${html}</tbody>
+      </table>`;
+
+    roomBody.querySelectorAll(".btn-rename").forEach(btn => {
+      btn.addEventListener("click", () => renameRoom(parseInt(btn.dataset.id, 10), btn));
+    });
+    roomBody.querySelectorAll(".btn-retire").forEach(btn => {
+      btn.addEventListener("click", () => retireRoom(parseInt(btn.dataset.id, 10), btn.dataset.name, btn));
+    });
+  }
+
+  // ── Add room ───────────────────────────────────────────────────────────
+  addForm.addEventListener("submit", async e => {
+    e.preventDefault();
+    document.getElementById("err-room-name").textContent = "";
+
+    const name = inpName.value.trim();
+    if (!name) {
+      document.getElementById("err-room-name").textContent = "Please fill in this field.";
+      return;
+    }
+
+    btnAdd.disabled = true;
+    const { status, data } = await apiCall("POST", "/api/admin/rooms", { name });
+    btnAdd.disabled = false;
+
+    if (status === 201 && data) {
+      inpName.value = "";
+      showNotice("success", "Room Added", `Room added. Name: ${data.name}`, null, null, null);
+      await loadRooms();
+    } else {
+      const reason = data?.reason ?? "Something went wrong. Please try again.";
+      showNotice("error", "Add Failed", reason, null, null, null);
+    }
+  });
+
+  // ── Rename room ────────────────────────────────────────────────────────
+  async function renameRoom(id, btn) {
+    const inp   = document.getElementById(`rename-${id}`);
+    const retireBtn = btn.closest("tr")?.querySelector(".btn-retire");
+    const controls  = [inp, btn, retireBtn].filter(Boolean);
+    setDisabled(controls, true);
+
+    const { status, data } = await apiCall("PATCH", `/api/admin/rooms/${id}`, { name: inp?.value ?? "" });
+    setDisabled(controls, false);
+
+    if (status === 200 && data) {
+      inp.value = "";
+      showNotice("success", "Room Renamed", `Room renamed. New name: ${data.name}`, null, null, null);
+      await loadRooms();
+    } else {
+      const reason = data?.reason ?? "Something went wrong. Please try again.";
+      showNotice("error", "Rename Failed", reason, null, null, null);
+    }
+  }
+
+  // ── Retire room ────────────────────────────────────────────────────────
+  async function retireRoom(id, name, btn) {
+    const inp       = document.getElementById(`rename-${id}`);
+    const renameBtn = btn.closest("tr")?.querySelector(".btn-rename");
+    const controls  = [inp, btn, renameBtn].filter(Boolean);
+    setDisabled(controls, true);
+
+    const { status, data } = await apiCall("POST", `/api/admin/rooms/${id}/retire`, null);
+
+    if (status === 200 && data) {
+      retiredThisVisit.set(id, { name: data.name });
+      showNotice("success", "Room Retired", `Room retired. Name: ${data.name}`, null, null, null);
+      await loadRooms();
+    } else {
+      setDisabled(controls, false);
+      const reason = data?.reason ?? "Something went wrong. Please try again.";
+      showNotice("error", "Retire Failed", reason, null, null, null);
+    }
+  }
+
+  loadRooms();
+</script>
+</body>
+</html>

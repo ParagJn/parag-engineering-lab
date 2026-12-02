@@ -1,4 +1,4 @@
-import type { AskResult, AskSession, Dashboard, DatasetListItem, DatasetSummary, DeckOptions, ExecSummary, Filter, Panel, QueryData, Story } from "./types";
+import type { Analysis, AskResult, AskSession, Dashboard, DatasetListItem, DatasetSummary, DeckOptions, ExecSummary, Filter, Panel, QueryData, Story } from "./types";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, init);
@@ -48,6 +48,8 @@ export const api = {
   setup: (id: string, body: object) => req<DatasetSummary>(`/datasets/${id}/setup`, json(body)),
   generate: (id: string, scope: string) => req<Dashboard>(base(id, scope), { method: "POST" }),
   dashboard: (id: string, scope: string) => req<Dashboard>(base(id, scope)),
+  analyse: (id: string, scope: string) => req<Analysis>(`/datasets/${id}/analysis/${encodeURIComponent(scope)}`, { method: "POST" }),
+  analysis: (id: string, scope: string) => req<Analysis>(`/datasets/${id}/analysis/${encodeURIComponent(scope)}`),
   filter: (id: string, scope: string, filters: Filter[]) => req<{ panels: Record<string, Panel> }>(`${base(id, scope)}/filter`, json({ filters })),
   ask: (id: string, scope: string, question: string, history: { role: string; text: string }[], filters: Filter[], sessionId: string) =>
     req<AskResult>(`${base(id, scope)}/ask`, json({ question, history, filters, session_id: sessionId })),

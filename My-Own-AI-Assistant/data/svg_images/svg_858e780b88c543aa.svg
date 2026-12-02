@@ -1,0 +1,243 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <style>
+      .rise{opacity:0;animation:rise .8s cubic-bezier(.2,.7,.2,1) forwards}
+      .fade{opacity:0;animation:fade 1s ease-out forwards}
+      @keyframes rise{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:translateY(0)}}
+      @keyframes fade{to{opacity:1}}
+      .draw{stroke-dasharray:1216;stroke-dashoffset:1216;animation:draw 2.2s ease-in-out .3s forwards}
+      @keyframes draw{to{stroke-dashoffset:0}}
+      .pulse{transform-box:fill-box;transform-origin:center;animation:pulse 5s ease-out infinite}
+      @keyframes pulse{0%{transform:scale(1);opacity:.55}40%{transform:scale(1.9);opacity:0}100%{transform:scale(1.9);opacity:0}}
+      .flow{stroke-dasharray:6 8;animation:flow 1.2s linear infinite}
+      @keyframes flow{to{stroke-dashoffset:-28}}
+      .blink{animation:blink 2.4s ease-in-out infinite}
+      @keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
+      .t{fill:#0F2747}
+      .b{font-size:15px;fill:#334155}
+      .h{font-size:11.5px;font-weight:700;letter-spacing:1.4px}
+      .ct{font-size:20px;font-weight:700;fill:#0F2747}
+    </style>
+    <linearGradient id="hdr" x1="0" x2="1">
+      <stop offset="0" stop-color="#0F2747"/>
+      <stop offset="1" stop-color="#1E3A8A"/>
+    </linearGradient>
+    <linearGradient id="panel" x1="0" x2="1">
+      <stop offset="0" stop-color="#0F2747"/>
+      <stop offset="1" stop-color="#134E4A"/>
+    </linearGradient>
+    <filter id="sh" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#0F2747" flood-opacity=".10"/>
+    </filter>
+  </defs>
+
+  <rect width="1600" height="900" fill="#FFFFFF"/>
+  <rect width="1600" height="900" fill="#F8FAFC"/>
+
+  <!-- Header -->
+  <g class="fade">
+    <rect x="0" y="0" width="1600" height="140" fill="url(#hdr)"/>
+    <circle cx="1480" cy="20" r="120" fill="#FFFFFF" opacity=".04"/>
+    <circle cx="1560" cy="130" r="80" fill="#FFFFFF" opacity=".05"/>
+    <text x="50" y="52" font-size="14" font-weight="700" letter-spacing="3" fill="#7DD3FC">HIGH-LEVEL PLAN · UBUNTU BUILD AGENTS</text>
+    <text x="50" y="98" font-size="40" font-weight="800" fill="#FFFFFF">Phase 0 — Discovery &amp; Assessment</text>
+    <text x="50" y="125" font-size="16" fill="#CBD5E1">Before the servers arrive: capture exactly what runs today so nothing is lost in migration</text>
+    <g transform="translate(1290,58)">
+      <rect width="260" height="44" rx="22" fill="#FFFFFF" opacity=".12"/>
+      <circle cx="26" cy="22" r="7" fill="#34D399" class="blink"/>
+      <text x="44" y="28" font-size="15" font-weight="600" fill="#FFFFFF">Pre-hardware · 5 workstreams</text>
+    </g>
+  </g>
+
+  <!-- Timeline -->
+  <line x1="192" y1="200" x2="1408" y2="200" stroke="#E2E8F0" stroke-width="4" stroke-linecap="round"/>
+  <line class="draw" x1="192" y1="200" x2="1408" y2="200" stroke="#3B82F6" stroke-width="4" stroke-linecap="round"/>
+
+  <g>
+    <g transform="translate(192,200)"><circle r="20" fill="#2563EB" class="pulse" style="animation-delay:0s"/><circle r="20" fill="#2563EB"/><text y="7" text-anchor="middle" font-size="18" font-weight="800" fill="#fff">1</text></g>
+    <g transform="translate(496,200)"><circle r="20" fill="#0EA5E9" class="pulse" style="animation-delay:1s"/><circle r="20" fill="#0EA5E9"/><text y="7" text-anchor="middle" font-size="18" font-weight="800" fill="#fff">2</text></g>
+    <g transform="translate(800,200)"><circle r="20" fill="#8B5CF6" class="pulse" style="animation-delay:2s"/><circle r="20" fill="#8B5CF6"/><text y="7" text-anchor="middle" font-size="18" font-weight="800" fill="#fff">3</text></g>
+    <g transform="translate(1104,200)"><circle r="20" fill="#F59E0B" class="pulse" style="animation-delay:3s"/><circle r="20" fill="#F59E0B"/><text y="7" text-anchor="middle" font-size="18" font-weight="800" fill="#fff">4</text></g>
+    <g transform="translate(1408,200)"><circle r="20" fill="#10B981" class="pulse" style="animation-delay:4s"/><circle r="20" fill="#10B981"/><text y="7" text-anchor="middle" font-size="18" font-weight="800" fill="#fff">5</text></g>
+  </g>
+
+  <!-- Card 1 -->
+  <g transform="translate(50,240)">
+    <g class="rise" style="animation-delay:.4s">
+      <rect width="284" height="420" rx="16" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#sh)"/>
+      <rect width="284" height="6" rx="3" fill="#2563EB"/>
+      <text x="24" y="30" class="h" fill="#2563EB">INVENTORY</text>
+      <text x="24" y="60" class="ct">List the current</text>
+      <text x="24" y="86" class="ct">Ubuntu agents</text>
+      <line x1="24" y1="104" x2="260" y2="104" stroke="#E2E8F0"/>
+      <g class="b">
+        <circle cx="30" cy="133" r="3.5" fill="#2563EB"/><text x="44" y="138">Agent pools &amp; agent names</text>
+        <circle cx="30" cy="165" r="3.5" fill="#2563EB"/><text x="44" y="170">Agent versions</text>
+        <circle cx="30" cy="197" r="3.5" fill="#2563EB"/><text x="44" y="202">How many agents run on</text>
+        <text x="44" y="222">each server</text>
+        <circle cx="30" cy="251" r="3.5" fill="#2563EB"/><text x="44" y="256">Capabilities advertised —</text>
+        <text x="44" y="276">system &amp; user-defined</text>
+        <circle cx="30" cy="305" r="3.5" fill="#2563EB"/><text x="44" y="310">Which pipelines use</text>
+        <text x="44" y="330">which pools</text>
+        <circle cx="30" cy="359" r="3.5" fill="#2563EB"/><text x="44" y="364">Demands each pipeline has</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- Card 2 -->
+  <g transform="translate(354,240)">
+    <g class="rise" style="animation-delay:.8s">
+      <rect width="284" height="420" rx="16" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#sh)"/>
+      <rect width="284" height="6" rx="3" fill="#0EA5E9"/>
+      <text x="24" y="30" class="h" fill="#0EA5E9">TOOLCHAIN</text>
+      <text x="24" y="60" class="ct">Record the installed</text>
+      <text x="24" y="86" class="ct">toolchain</text>
+      <line x1="24" y1="104" x2="260" y2="104" stroke="#E2E8F0"/>
+      <text x="24" y="134" class="h" fill="#0284C7">SDKS &amp; RUNTIMES</text>
+      <text x="24" y="158" class="b">.NET · Java · Node · Python · Go</text>
+      <text x="24" y="196" class="h" fill="#0284C7">BUILD TOOLS</text>
+      <text x="24" y="220" class="b">Maven · Gradle · npm</text>
+      <text x="24" y="258" class="h" fill="#0284C7">CONTAINERS, IaC &amp; CLOUD</text>
+      <text x="24" y="282" class="b">Docker · kubectl · Helm</text>
+      <text x="24" y="304" class="b">Terraform · Azure CLI</text>
+      <text x="24" y="342" class="h" fill="#0284C7">EVERYTHING ELSE</text>
+      <text x="24" y="366" class="b">Installed via apt, snap,</text>
+      <text x="24" y="388" class="b">or by hand</text>
+    </g>
+  </g>
+
+  <!-- Card 3 -->
+  <g transform="translate(658,240)">
+    <g class="rise" style="animation-delay:1.2s">
+      <rect width="284" height="420" rx="16" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#sh)"/>
+      <rect width="284" height="6" rx="3" fill="#8B5CF6"/>
+      <text x="24" y="30" class="h" fill="#8B5CF6">COUPLING</text>
+      <text x="24" y="60" class="ct">Find Ubuntu-specific</text>
+      <text x="24" y="86" class="ct">dependencies</text>
+      <line x1="24" y1="104" x2="260" y2="104" stroke="#E2E8F0"/>
+      <text x="24" y="134" class="h" fill="#7C3AED">IN PIPELINES &amp; SCRIPTS</text>
+      <g font-family="Consolas, Menlo, monospace" font-size="14" fill="#5B21B6">
+        <rect x="24" y="146" width="98" height="26" rx="6" fill="#F3E8FF"/><text x="34" y="164">apt-get</text>
+        <rect x="130" y="146" width="122" height="26" rx="6" fill="#F3E8FF"/><text x="140" y="164">/etc/apt</text>
+      </g>
+      <text x="24" y="196" class="b">Hard-coded paths</text>
+      <text x="24" y="218" class="b">apt sources lists</text>
+      <text x="24" y="256" class="h" fill="#7C3AED">SHELL</text>
+      <g font-family="Consolas, Menlo, monospace" font-size="14">
+        <rect x="24" y="268" width="62" height="26" rx="6" fill="#F3E8FF"/><text x="38" y="286" fill="#5B21B6">dash</text>
+        <text x="96" y="286" fill="#64748B" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14">vs</text>
+        <rect x="120" y="268" width="62" height="26" rx="6" fill="#F3E8FF"/><text x="134" y="286" fill="#5B21B6">bash</text>
+      </g>
+      <text x="24" y="326" class="h" fill="#7C3AED">ON THE HOST</text>
+      <text x="24" y="350" class="b">Systemd units · cron jobs</text>
+      <text x="24" y="372" class="b">Local caches · mounted shares</text>
+    </g>
+  </g>
+
+  <!-- Card 4 -->
+  <g transform="translate(962,240)">
+    <g class="rise" style="animation-delay:1.6s">
+      <rect width="284" height="420" rx="16" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#sh)"/>
+      <rect width="284" height="6" rx="3" fill="#F59E0B"/>
+      <text x="24" y="30" class="h" fill="#D97706">SECURITY</text>
+      <text x="24" y="60" class="ct">Record secrets</text>
+      <text x="24" y="86" class="ct">&amp; integrations</text>
+      <line x1="24" y1="104" x2="260" y2="104" stroke="#E2E8F0"/>
+      <text x="24" y="134" class="h" fill="#D97706">INTEGRATIONS</text>
+      <g class="b">
+        <circle cx="30" cy="155" r="3.5" fill="#F59E0B"/><text x="44" y="160">Service connections</text>
+        <circle cx="30" cy="183" r="3.5" fill="#F59E0B"/><text x="44" y="188">Artifact feeds</text>
+      </g>
+      <text x="24" y="226" class="h" fill="#D97706">CREDENTIALS</text>
+      <g class="b">
+        <circle cx="30" cy="247" r="3.5" fill="#F59E0B"/><text x="44" y="252">Certificates</text>
+        <circle cx="30" cy="275" r="3.5" fill="#F59E0B"/><text x="44" y="280">SSH keys</text>
+      </g>
+      <g transform="translate(24,308)">
+        <rect width="236" height="76" rx="10" fill="#FFFBEB" stroke="#FCD34D"/>
+        <g transform="translate(22,38)">
+          <rect x="-9" y="-3" width="18" height="15" rx="3" fill="#F59E0B"/>
+          <path d="M-5 -3 v-5 a5 5 0 0 1 10 0 v5" fill="none" stroke="#F59E0B" stroke-width="2.5"/>
+        </g>
+        <text x="44" y="32" font-size="14" font-weight="700" fill="#92400E">Credentials stored</text>
+        <text x="44" y="52" font-size="14" font-weight="700" fill="#92400E">locally on the agents</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- Card 5 -->
+  <g transform="translate(1266,240)">
+    <g class="rise" style="animation-delay:2s">
+      <rect width="284" height="420" rx="16" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#sh)"/>
+      <rect width="284" height="6" rx="3" fill="#10B981"/>
+      <text x="24" y="30" class="h" fill="#059669">GO / NO-GO</text>
+      <text x="24" y="60" class="ct">Set success criteria</text>
+      <text x="24" y="86" class="ct">&amp; cutover strategy</text>
+      <line x1="24" y1="104" x2="260" y2="104" stroke="#E2E8F0"/>
+      <text x="24" y="134" class="h" fill="#059669">SUCCESS CRITERIA</text>
+      <rect x="24" y="148" width="236" height="40" rx="8" fill="#F1F5F9" stroke="#CBD5E1" stroke-dasharray="4 4"/>
+      <text x="142" y="174" text-anchor="middle" font-size="14" fill="#64748B">Criteria: TBD</text>
+      <text x="24" y="224" class="h" fill="#059669">CUTOVER STRATEGY</text>
+      <g transform="translate(24,238)">
+        <rect width="236" height="56" rx="10" fill="#ECFDF5" stroke="#6EE7B7"/>
+        <circle cx="24" cy="28" r="11" fill="#10B981"/>
+        <path d="M18 28 l4 4 l8 -9" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="44" y="24" font-size="14" font-weight="700" fill="#065F46">Side-by-side run</text>
+        <text x="44" y="43" font-size="13" fill="#047857">Recommended</text>
+      </g>
+      <g transform="translate(24,304)">
+        <rect width="236" height="56" rx="10" fill="#FFFFFF" stroke="#E2E8F0"/>
+        <circle cx="24" cy="28" r="11" fill="#CBD5E1"/>
+        <path d="M19 23 l10 10 M29 23 l-10 10" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+        <text x="44" y="24" font-size="14" font-weight="700" fill="#64748B">All-at-once switch</text>
+        <text x="44" y="43" font-size="13" fill="#94A3B8">Not recommended</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- Recommendation panel -->
+  <g class="rise" style="animation-delay:2.6s">
+    <rect x="50" y="690" width="1500" height="180" rx="18" fill="url(#panel)"/>
+    <circle cx="140" cy="780" r="44" fill="#FFFFFF" opacity=".08"/>
+    <g transform="translate(140,780)">
+      <path d="M-14 12 h28 M-10 18 h20" stroke="#FDE68A" stroke-width="3" stroke-linecap="round"/>
+      <path d="M-12 4 a16 16 0 1 1 24 0 q-4 4 -4 8 h-16 q0 -4 -4 -8z" fill="#FDE68A" class="blink"/>
+    </g>
+    <text x="210" y="745" font-size="13" font-weight="700" letter-spacing="2.5" fill="#6EE7B7">RECOMMENDATION</text>
+    <text x="210" y="784" font-size="28" font-weight="800" fill="#FFFFFF">Run old and new agents side by side</text>
+    <text x="210" y="816" font-size="17" fill="#CBD5E1">rather than switching over all at once —</text>
+    <text x="210" y="840" font-size="17" fill="#CBD5E1">both pools stay live while pipelines move across.</text>
+
+    <!-- Diagram -->
+    <g transform="translate(0,0)">
+      <rect x="900" y="738" width="170" height="84" rx="12" fill="#FFFFFF" opacity=".12" stroke="#FFFFFF" stroke-opacity=".3"/>
+      <text x="985" y="774" text-anchor="middle" font-size="16" font-weight="700" fill="#FFFFFF">Pipelines</text>
+      <text x="985" y="796" text-anchor="middle" font-size="13" fill="#CBD5E1">jobs &amp; demands</text>
+
+      <path id="pOld" d="M1070 770 C1170 770 1180 740 1290 740" fill="none" stroke="#93C5FD" stroke-width="2.5" class="flow"/>
+      <path id="pNew" d="M1070 790 C1170 790 1180 820 1290 820" fill="none" stroke="#6EE7B7" stroke-width="2.5" class="flow"/>
+
+      <circle r="6" fill="#93C5FD"><animateMotion dur="2.4s" repeatCount="indefinite"><mpath href="#pOld"/></animateMotion></circle>
+      <circle r="6" fill="#93C5FD"><animateMotion dur="2.4s" begin="1.2s" repeatCount="indefinite"><mpath href="#pOld"/></animateMotion></circle>
+      <circle r="6" fill="#6EE7B7"><animateMotion dur="2.4s" begin=".6s" repeatCount="indefinite"><mpath href="#pNew"/></animateMotion></circle>
+      <circle r="6" fill="#6EE7B7"><animateMotion dur="2.4s" begin="1.8s" repeatCount="indefinite"><mpath href="#pNew"/></animateMotion></circle>
+
+      <g transform="translate(1290,714)">
+        <rect width="230" height="52" rx="10" fill="#1E3A8A" stroke="#93C5FD"/>
+        <rect x="14" y="14" width="24" height="24" rx="4" fill="none" stroke="#93C5FD" stroke-width="2"/>
+        <line x1="19" y1="22" x2="33" y2="22" stroke="#93C5FD" stroke-width="2"/>
+        <line x1="19" y1="30" x2="33" y2="30" stroke="#93C5FD" stroke-width="2"/>
+        <text x="50" y="24" font-size="14" font-weight="700" fill="#FFFFFF">Current Ubuntu agents</text>
+        <text x="50" y="42" font-size="12" fill="#BFDBFE">existing pool · stays live</text>
+      </g>
+      <g transform="translate(1290,794)">
+        <rect width="230" height="52" rx="10" fill="#065F46" stroke="#6EE7B7"/>
+        <rect x="14" y="14" width="24" height="24" rx="4" fill="none" stroke="#6EE7B7" stroke-width="2"/>
+        <line x1="19" y1="22" x2="33" y2="22" stroke="#6EE7B7" stroke-width="2"/>
+        <line x1="19" y1="30" x2="33" y2="30" stroke="#6EE7B7" stroke-width="2"/>
+        <text x="50" y="24" font-size="14" font-weight="700" fill="#FFFFFF">New agents</text>
+        <text x="50" y="42" font-size="12" fill="#A7F3D0">new servers · run in parallel</text>
+      </g>
+    </g>
+  </g>
+</svg>

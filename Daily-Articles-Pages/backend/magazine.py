@@ -2,10 +2,41 @@
 
 import json
 from datetime import datetime
+from email.utils import parsedate_to_datetime
+
+from config import get_settings
 
 
-def generate_magazine_html(magazine_data: dict, source_name: str) -> str:
-    """Generate a complete self-contained HTML magazine."""
+def _iso(value: str, fallback: str) -> str:
+    """Best-effort ISO-8601 for RSS / meta dates; falls back to the edition timestamp."""
+    value = (value or "").strip()
+    if not value:
+        return fallback
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).isoformat(timespec="seconds")
+    except ValueError:
+        pass
+    try:
+        return parsedate_to_datetime(value).isoformat(timespec="seconds")
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _json_ld(data: dict) -> str:
+    """Serialise JSON-LD safely for embedding in a <script> tag (no </script> breakout)."""
+    return json.dumps(data, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+
+
+def generate_magazine_html(magazine_data: dict, source_name: str, page_url: str = "") -> str:
+    """Generate a complete self-contained HTML magazine.
+
+    `page_url` is the live URL of this edition (blank until PUBLIC_BASE_URL is configured);
+    it feeds canonical, og:url and the schema.org graph.
+    """
+    settings = get_settings()
+    site_name = settings.site_name or "Morning Edition"
+    og_image = settings.og_image_url.strip()
+    page_url = (page_url or "").strip()
 
     title = magazine_data.get("magazine_title", "Morning Edition")
     tagline = magazine_data.get("edition_tagline", "Your daily tech briefing")
@@ -14,7 +45,10 @@ def generate_magazine_html(magazine_data: dict, source_name: str) -> str:
     stories = magazine_data.get("stories", [])
     now = datetime.now()
     date_str = now.strftime("%A, %B %d, %Y")
-    iso_date = now.strftime("%Y-%m-%dT%H:%M:%S")
+    iso_date = now.astimezone().isoformat(timespec="seconds")
+    seo_title = magazine_data.get("seo_title") or title
+    page_title = f"{seo_title} | {site_name}"
+    keyword_list = [k.strip() for k in str(seo_keywords).split(",") if k.strip()]
 
     spreads_html = ""
     for i, story in enumerate(stories):
@@ -44,64 +78,110 @@ def generate_magazine_html(magazine_data: dict, source_name: str) -> str:
         <span class="toc-arrow">→</span>
       </a>"""
 
-    # Build JSON-LD structured data
-    article_entries = []
+    # Build JSON-LD structured data (@graph: publisher, edition page, one NewsArticle per story)
+    publisher = {"@type": "Organization", "@id": (page_url.rsplit("/", 1)[0] + "/#publisher") if page_url else "#publisher", "name": site_name}
+    article_nodes = []
     for i, story in enumerate(stories):
-        article_entries.append({
-            "@type": "Article",
+        node = {
+            "@type": "NewsArticle",
             "headline": story.get("headline", "Untitled"),
-            "description": story.get("deck", ""),
-            "url": story.get("original_url", ""),
+            "description": story.get("summary") or story.get("deck", ""),
             "articleSection": story.get("category_label", "Technology"),
+            "datePublished": _iso(story.get("source_published", ""), iso_date),
+            "dateModified": iso_date,
+            "inLanguage": "en",
+            "author": {"@type": "Organization", "name": f"{site_name} Editorial (AI-assisted)"},
+            "publisher": {"@id": publisher["@id"]},
             "position": i + 1,
-        })
+        }
+        if page_url:
+            node["@id"] = f"{page_url}#story-{i}"
+            node["url"] = f"{page_url}#story-{i}"
+            node["mainEntityOfPage"] = {"@type": "WebPage", "@id": page_url}
+        if og_image:
+            node["image"] = [og_image]
+        cites = [src["url"] for src in story.get("sources", []) if src.get("url")] or (
+            [story["original_url"]] if story.get("original_url") else []
+        )
+        if cites:
+            node["isBasedOn"] = cites[0]
+            node["citation"] = cites
+        article_nodes.append(node)
 
-    jsonld = json.dumps({
-        "@context": "https://schema.org",
+    page_node = {
         "@type": "CollectionPage",
-        "name": title,
+        "name": seo_title,
         "description": seo_desc,
         "datePublished": iso_date,
         "dateModified": iso_date,
-        "publisher": {
-            "@type": "Organization",
-            "name": "Morning Edition",
+        "inLanguage": "en",
+        "publisher": {"@id": publisher["@id"]},
+        "keywords": ", ".join(keyword_list),
+        "mainEntity": {
+            "@type": "ItemList",
+            "numberOfItems": len(article_nodes),
+            "itemListElement": [{"@type": "ListItem", "position": n["position"], "item": n} for n in article_nodes],
         },
-        "about": {
-            "@type": "Thing",
-            "name": "Technology News"
-        },
-        "hasPart": article_entries,
-    }, ensure_ascii=False)
+    }
+    if page_url:
+        page_node["@id"] = page_url
+        page_node["url"] = page_url
+    if og_image:
+        page_node["image"] = og_image
+    graph = [publisher, page_node]
+    if page_url:
+        base = page_url.rsplit("/", 1)[0]
+        graph.append({
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+                {"@type": "ListItem", "position": 1, "name": site_name, "item": base + "/"},
+                {"@type": "ListItem", "position": 2, "name": f"{title} — {date_str}", "item": page_url},
+            ],
+        })
+    jsonld = _json_ld({"@context": "https://schema.org", "@graph": graph})
+
+    canonical_tag = f'<link rel="canonical" href="{_esc_attr(page_url)}">' if page_url else ""
+    og_url_tag = f'<meta property="og:url" content="{_esc_attr(page_url)}">' if page_url else ""
+    og_image_tags = (
+        f'<meta property="og:image" content="{_esc_attr(og_image)}">\n'
+        f'<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n'
+        f'<meta property="og:image:alt" content="{_esc_attr(title)} — {_esc_attr(site_name)}">\n'
+        f'<meta name="twitter:image" content="{_esc_attr(og_image)}">'
+        if og_image else ""
+    )
+    article_tags = "\n".join(f'<meta property="article:tag" content="{_esc_attr(k)}">' for k in keyword_list[:12])
 
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>{_esc(title)} — {date_str}</title>
+<title>{_esc(page_title)}</title>
 
 <!-- SEO Meta -->
 <meta name="description" content="{_esc_attr(seo_desc)}">
 <meta name="keywords" content="{_esc_attr(seo_keywords)}">
-<meta name="author" content="Morning Edition — AI Curated">
+<meta name="author" content="{_esc_attr(site_name)} Editorial (AI-assisted)">
 <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
 <meta name="generator" content="Morning Edition AI Magazine Generator">
-<link rel="canonical" href="">
+{canonical_tag}
 
 <!-- Open Graph / Facebook -->
 <meta property="og:type" content="article">
-<meta property="og:title" content="{_esc_attr(title)} — {date_str}">
+<meta property="og:title" content="{_esc_attr(seo_title)}">
 <meta property="og:description" content="{_esc_attr(seo_desc)}">
-<meta property="og:site_name" content="Morning Edition">
+<meta property="og:site_name" content="{_esc_attr(site_name)}">
+{og_url_tag}
+{og_image_tags}
 <meta property="og:locale" content="en_US">
 <meta property="article:published_time" content="{iso_date}">
 <meta property="article:section" content="Technology">
-<meta property="article:tag" content="{_esc_attr(seo_keywords)}">
+<meta property="article:modified_time" content="{iso_date}">
+{article_tags}
 
 <!-- Twitter Card -->
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="{_esc_attr(title)} — {date_str}">
+<meta name="twitter:title" content="{_esc_attr(seo_title)}">
 <meta name="twitter:description" content="{_esc_attr(seo_desc)}">
 
 <!-- JSON-LD Structured Data -->
@@ -239,6 +319,27 @@ body {{ font-family: 'Inter', sans-serif; overflow-x: hidden; }}
   border-bottom: 1px solid currentColor;
   opacity: 0.9;
 }}
+.summary {{
+  font-size: clamp(1.05rem, 1.6vw, 1.25rem);
+  line-height: 1.6;
+  padding-left: 1rem;
+  margin-bottom: 1.8rem;
+  border-left: 3px solid currentColor;
+}}
+.aux-block {{ margin: 1.5rem 0; }}
+.aux-label {{
+  font-family: 'Inter', sans-serif;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+  opacity: 0.7;
+  margin-bottom: 0.6rem;
+}}
+.aux-block ol, .aux-block ul {{ padding-left: 1.3rem; line-height: 1.6; font-size: 1rem; }}
+.aux-block li {{ margin-bottom: 0.35rem; }}
+.aux-block a {{ color: inherit; text-underline-offset: 3px; }}
+.src-role {{ opacity: 0.6; font-size: 0.85em; }}
 .read-more {{
   display: inline-block;
   margin-top: 1.5rem;
@@ -537,8 +638,8 @@ body {{ font-family: 'Inter', sans-serif; overflow-x: hidden; }}
 <button class="back-to-top" id="backToTop" onclick="window.scrollTo({{top:0,behavior:'smooth'}})" aria-label="Back to top">↑</button>
 
 <footer class="footer">
-  <div class="logo">Morning Edition</div>
-  <p>Generated with AI — Anthropic Claude &amp; Google Gemini</p>
+  <div class="logo">{_esc(site_name)}</div>
+  <p>AI-assisted editorial, written from the linked original reports. Check the sources listed under each story.</p>
   <p style="margin-top:0.5rem;"><time datetime="{iso_date}">{_esc(date_str)}</time></p>
 </footer>
 
@@ -578,21 +679,46 @@ def _render_spread(story: dict, index: int) -> str:
         paragraphs = [str(body)]
 
     body_html = "\n".join([f"      <p>{_esc(p)}</p>" for p in paragraphs])
+    summary = story.get("summary", "")
+    summary_html = f'<p class="summary"><strong>The short version:</strong> {_esc(summary)}</p>' if summary else ""
+
+    todo = [t for t in (story.get("what_to_do") or []) if str(t).strip()]
+    todo_html = (
+        '<div class="aux-block todo"><h3 class="aux-label">What to do now</h3><ol>'
+        + "".join(f"<li>{_esc(t)}</li>" for t in todo)
+        + "</ol></div>"
+        if todo else ""
+    )
+
+    sources = [x for x in (story.get("sources") or []) if x.get("url")]
+    if len(sources) > 1 or (sources and story.get("source_quality") == "full"):
+        items = "".join(
+            f'<li><a href="{_esc_attr(x["url"])}" target="_blank" rel="noopener noreferrer">{_esc(x.get("name", "Source"))}</a>'
+            f'{" <span class=\"src-role\">· also reported</span>" if x.get("role") == "corroborating" else ""}</li>'
+            for x in sources
+        )
+        sources_html = f'<div class="aux-block sources"><h3 class="aux-label">Sources</h3><ul>{items}</ul></div>'
+    else:
+        sources_html = ""
+
     flag_html = '<div class="flag-badge">⚡ Applies to You</div>' if applies else ""
 
     return f"""
-<article class="spread spread-{style}" id="story-{index}" itemscope itemtype="https://schema.org/Article">
+<article class="spread spread-{style}" id="story-{index}">
   <div class="numeral" aria-hidden="true">{numeral}</div>
   <div class="spread-inner">
     {flag_html}
-    <div class="category-label" itemprop="articleSection">{category}</div>
-    <h2 class="headline" itemprop="headline">{headline}</h2>
-    <p class="deck" itemprop="description">{deck}</p>
-    <div class="body" itemprop="articleBody">
+    <div class="category-label">{category}</div>
+    <h2 class="headline">{headline}</h2>
+    <p class="deck">{deck}</p>
+    {summary_html}
+    <div class="body">
 {body_html}
     </div>
     <blockquote class="pull-quote">"{pull_quote}"</blockquote>
-    <a href="{_esc_attr(url)}" target="_blank" rel="noopener noreferrer" class="read-more" itemprop="url">Read Original →</a>
+    {todo_html}
+    {sources_html}
+    <a href="{_esc_attr(url)}" target="_blank" rel="noopener noreferrer" class="read-more">Read Original →</a>
   </div>
 </article>
 """

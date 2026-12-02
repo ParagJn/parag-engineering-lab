@@ -22,12 +22,14 @@ export function Readiness({
   onBack,
   onReady,
   onView,
+  onAnalysis,
 }: {
   ds: DatasetSummary;
   onChange: (d: DatasetSummary) => void;
   onBack: () => void;
   onReady: (d: DatasetSummary) => void;
   onView: () => void;
+  onAnalysis: (d: DatasetSummary) => void;
 }) {
   const rd = ds.readiness!;
   const [busy, setBusy] = useState<string | null>(null);
@@ -36,6 +38,7 @@ export function Readiness({
   const [audience, setAudience] = useState<string>(ds.setup?.audience ?? "");
   const [overrideLow, setOverrideLow] = useState(false);
   const [mode, setMode] = useState<"auto" | "separate">(ds.setup?.mode ?? "auto");
+  const [output, setOutput] = useState<"dashboard" | "analysis">("dashboard");
   const [links, setLinks] = useState<LinkRow[]>([]);
   const [rejected, setRejected] = useState<{ left: string; right: string }[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -64,7 +67,7 @@ export function Readiness({
   };
 
   const go = async () => {
-    if (built && !confirm("Rebuild the dashboard from scratch? Redraws and pinned answers on the current one will be replaced.")) return;
+    if (output === "dashboard" && built && !confirm("Rebuild the dashboard from scratch? Redraws and pinned answers on the current one will be replaced.")) return;
     setBusy("go");
     setErr(null);
     try {
@@ -77,6 +80,12 @@ export function Readiness({
         override_low_volume: overrideLow,
         override_unlinked: mode === "separate",
       });
+      if (output === "analysis") {
+        // set up the scopes, then run the plain analysis on the first one; no dashboard and no model call
+        await api.analyse(d.id, d.scopes[0].id);
+        onAnalysis(await api.get(d.id));
+        return;
+      }
       onReady(d);
     } catch (e: any) {
       setErr(e.message);
@@ -288,7 +297,29 @@ export function Readiness({
         </section>
       )}
 
+      {/* what to produce */}
+      <section className="mt-5 card p-5">
+        <h2 className="text-[15px] font-semibold">What would you like to produce?</h2>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Output">
+          {(
+            [
+              ["dashboard", "Build a dashboard", "An AI-written story with KPI cards, charts, insights and an executive summary. You can question it, rework it and export it."],
+              ["analysis", "Run a data analysis", "A plain look at the data itself: size and completeness, each column, how values are spread, how groups compare and what moves together. No story and no AI writing."],
+            ] as const
+          ).map(([id, title, text]) => (
+            <label key={id} className={`flex gap-3 rounded-xl border p-3.5 cursor-pointer transition-colors ${output === id ? "border-accent bg-accent-soft/60 ring-2 ring-accent/20" : "border-hair bg-surface hover:border-line"}`}>
+              <input type="radio" name="output" checked={output === id} onChange={() => setOutput(id)} className="mt-1 accent-[#0b0b0b]" />
+              <span>
+                <span className="block text-[14px] font-semibold text-ink">{title}</span>
+                <span className="mt-0.5 block text-[12.5px] leading-snug text-ink-2">{text}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </section>
+
       {/* goal */}
+      {output === "dashboard" && (
       <section className="mt-5 card p-5">
         <h2 className="text-[15px] font-semibold">What should the dashboard answer?</h2>
         <p className="mt-1 text-[13px] text-ink-2">Optional. The analysis is always driven by the data; a goal helps decide which story leads.</p>
@@ -315,6 +346,7 @@ export function Readiness({
           className="mt-3 w-full rounded-lg border border-hair bg-surface px-3 py-2 text-[14px] outline-none focus:border-accent"
         />
       </section>
+      )}
 
       {err && <p className="mt-4 text-[13px] text-bad">{err}</p>}
 
@@ -324,14 +356,14 @@ export function Readiness({
             {otherBlocks ? "Fix the blocking issue above first." : low && !overrideLow ? "Upload more data, or choose to analyse anyway." : "Tell us how the files relate, or analyse them separately."}
           </span>
         )}
-        {built && (
+        {built && output === "dashboard" && (
           <button onClick={onView} className="px-5 py-2.5 rounded-xl border border-hair bg-surface text-[14px] font-medium hover:bg-sunken">
             View the existing dashboard
           </button>
         )}
         <button disabled={!canGo || busy === "go"} onClick={go} className="px-5 py-2.5 rounded-xl bg-ink text-white text-[14px] font-medium disabled:opacity-35 inline-flex items-center gap-2">
           {busy === "go" && <Spinner />}
-          {built ? "Rebuild the dashboard" : "Build the dashboard"}
+          {output === "analysis" ? "Run the analysis" : built ? "Rebuild the dashboard" : "Build the dashboard"}
         </button>
       </div>
     </div>

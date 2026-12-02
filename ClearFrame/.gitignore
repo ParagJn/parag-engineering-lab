@@ -1,0 +1,6 @@
+backend/.env
+backend/work/
+backend/__pycache__/
+**/__pycache__/
+frontend/node_modules/
+frontend/dist/

@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Meeting Room Booking – Browse Rooms</title>
+  <link rel="stylesheet" href="/shared.css" />
+  <style>
+    /* table body starts with no padding so rows go edge-to-edge */
+    #rooms-body { padding: 0; }
+    #rooms-body .state-loading,
+    #rooms-body .state-empty { padding: 16px 16px; }
+  </style>
+</head>
+<body>
+
+<!-- Top bar -->
+<header class="topbar" role="banner">
+  <div class="page-wrap" style="display:flex;align-items:center;justify-content:space-between;width:100%;max-width:1040px;margin:0 auto;padding:0">
+    <span class="topbar-title">Meeting Room Booking</span>
+    <nav class="topbar-nav" aria-label="Main navigation">
+      <a href="/staff/" class="nav-link current" aria-current="page">Browse Rooms</a>
+      <a href="/staff/my-reservations.html" class="nav-link other">My Reservations</a>
+    </nav>
+  </div>
+</header>
+
+<div class="page-wrap">
+
+  <!-- Notice area: HFS-002 confirmation and refusal notices appear here -->
+  <div id="notice-area" role="region" aria-label="Notifications"></div>
+
+  <main class="content">
+
+    <!-- Slot selection panel -->
+    <section class="panel avail-form-panel" aria-label="Check room availability">
+      <div class="panel-body">
+        <form id="avail-form" novalidate>
+          <div class="form-row">
+            <div class="field">
+              <label for="inp-date">Date (Mon–Fri):</label>
+              <input id="inp-date" type="date" name="date"
+                     required aria-required="true"
+                     aria-describedby="err-date" />
+              <span class="field-error" id="err-date" role="alert"></span>
+            </div>
+            <div class="field">
+              <label for="inp-start">Start:</label>
+              <input id="inp-start" type="time" name="start"
+                     required aria-required="true"
+                     aria-describedby="err-start" />
+              <span class="field-error" id="err-start" role="alert"></span>
+            </div>
+            <div class="field">
+              <label for="inp-end">End:</label>
+              <input id="inp-end" type="time" name="end"
+                     required aria-required="true"
+                     aria-describedby="err-end" />
+              <span class="field-error" id="err-end" role="alert"></span>
+            </div>
+            <div class="field" style="justify-content:flex-end;padding-bottom:14px">
+              <button type="submit" id="btn-check" class="btn btn-primary">Check Availability</button>
+            </div>
+          </div>
+          <p class="helper-text">Office hours: 08:00 to 18:00 on weekdays. Floors 2 to 4.</p>
+        </form>
+      </div>
+    </section>
+
+    <!-- Bookable Rooms panel -->
+    <section class="panel" id="rooms-panel" aria-busy="true">
+      <h2 class="panel-header">Bookable Rooms</h2>
+      <div id="rooms-body">
+        <p class="state-loading">Loading…</p>
+      </div>
+    </section>
+
+  </main>
+</div><!-- /.page-wrap -->
+
+<script src="/shared.js"></script>
+<script>
+  // ── State ──────────────────────────────────────────────────────────────────
+  let _rooms    = [];    // rooms from API-001
+  let _lastSlot = null;  // { date, start, end } from last successful API-002 call
+  let _reserving = false;
+
+  const roomsPanel = document.getElementById("rooms-panel");
+  const roomsBody  = document.getElementById("rooms-body");
+  const form       = document.getElementById("avail-form");
+  const btnCheck   = document.getElementById("btn-check");
+  const inpDate    = document.getElementById("inp-date");
+  const inpStart   = document.getElementById("inp-start");
+  const inpEnd     = document.getElementById("inp-end");
+
+  // Reset to "Not checked" when the user edits any slot field
+  [inpDate, inpStart, inpEnd].forEach(el =>
+    el.addEventListener("input", () => { _lastSlot = null; renderRooms(_rooms, null); })
+  );
+
+  // ── Load rooms on open (API-001) ───────────────────────────────────────
+  async function loadRooms() {
+    roomsPanel.setAttribute("aria-busy", "true");
+    roomsBody.innerHTML = '<p class="state-loading">Loading…</p>';
+    const { status, data } = await apiCall("GET", "/api/rooms", null);
+    roomsPanel.removeAttribute("aria-busy");
+    if (status === 200 && data?.rooms) {
+      _rooms = data.rooms;
+      renderRooms(_rooms, null);
+    } else {
+      roomsBody.innerHTML = '<p class="state-empty">No rooms are available.</p>';
+    }
+  }
+
+  // ── Render the Bookable Rooms table ────────────────────────────────────
+  function renderRooms(rooms, avail) {
+    if (!rooms.length) {
+      roomsBody.innerHTML = '<p class="state-empty">No rooms are available.</p>';
+      return;
+    }
+    if (avail && !avail.free.length && !avail.reserved.length) {
+      roomsBody.innerHTML = '<p class="state-empty">No rooms to show for this slot.</p>';
+      return;
+    }
+
+    const freeIds = new Set(avail ? avail.free.map(r => r.room_id) : []);
+    // Use current names from the API-002 answer when available (RUL-017)
+    const nameMap = avail
+      ? Object.fromEntries([...avail.free, ...avail.reserved].map(r => [r.room_id, r.name]))
+      : Object.fromEntries(rooms.map(r => [r.room_id, r.name]));
+    const display = avail ? [...avail.free, ...avail.reserved] : rooms;
+
+    let rows = "";
+    for (const room of display) {
+      const name = nameMap[room.room_id] ?? room.name;
+      let pill, action;
+      if (!avail) {
+        pill   = '<span class="not-checked">Not checked</span>';
+        action = '';
+      } else if (freeIds.has(room.room_id)) {
+        const s = _lastSlot;
+        const lbl = `Reserve ${escHtml(name)} on ${escHtml(s.date)} from ${escHtml(s.start)} to ${escHtml(s.end)}`;
+        pill   = '<span class="pill pill-free">Free</span>';
+        action = `<button class="btn btn-primary btn-reserve" data-room="${room.room_id}" aria-label="${lbl}">Reserve Room</button>`;
+      } else {
+        pill   = '<span class="pill pill-reserved">Reserved</span>';
+        action = '<span class="not-available">Not Available</span>';
+      }
+      rows += `<tr>
+        <td><strong>${escHtml(name)}</strong></td>
+        <td>${pill}</td>
+        <td>${action}</td>
+      </tr>`;
+    }
+
+    roomsBody.innerHTML = `
+      <table class="data-table" role="table" aria-label="Bookable Rooms">
+        <thead><tr>
+          <th scope="col">Room Name</th>
+          <th scope="col">Availability</th>
+          <th scope="col">Action</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+
+    roomsBody.querySelectorAll(".btn-reserve").forEach(btn =>
+      btn.addEventListener("click", () => reserve(parseInt(btn.dataset.room, 10)))
+    );
+  }
+
+  // ── Check availability (API-002) ──────────────────────────────────────
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    clearFieldErrors();
+    const date  = inpDate.value.trim();
+    const start = inpStart.value.trim();
+    const end   = inpEnd.value.trim();
+
+    let ok = true;
+    if (!date)  { setFieldError("err-date",  "Please fill in this field."); ok = false; }
+    if (!start) { setFieldError("err-start", "Please fill in this field."); ok = false; }
+    if (!end)   { setFieldError("err-end",   "Please fill in this field."); ok = false; }
+    if (!ok) return;
+
+    btnCheck.disabled = true;
+    roomsPanel.setAttribute("aria-busy", "true");
+    roomsBody.innerHTML = '<p class="state-loading">Loading…</p>';
+
+    const { status, data } = await apiCall(
+      "GET",
+      `/api/availability?date=${encodeURIComponent(date)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
+      null
+    );
+
+    roomsPanel.removeAttribute("aria-busy");
+    btnCheck.disabled = false;
+
+    if (status === 200 && data) {
+      _lastSlot = { date, start, end };
+      renderRooms(_rooms, data);
+    } else {
+      showNotice("error", "Availability Check Failed",
+        data?.reason ?? "Something went wrong. Please try again.",
+        null, null, null);
+      renderRooms(_rooms, null);
+    }
+  });
+
+  // ── Reserve a room (API-003) ────────────────────────────────────────
+  async function reserve(roomId) {
+    if (_reserving || !_lastSlot) return;
+    _reserving = true;
+    const slot = _lastSlot;
+
+    setDisabled([btnCheck, ...document.querySelectorAll(".btn-reserve")], true);
+    roomsPanel.setAttribute("aria-busy", "true");
+
+    const { status, data } = await apiCall("POST", "/api/reservations", {
+      room_id: roomId, date: slot.date, start_time: slot.start, end_time: slot.end,
+    });
+
+    roomsPanel.removeAttribute("aria-busy");
+    _reserving = false;
+
+    if (status === 201 && data) {
+      showNotice(
+        "success", "Reservation Confirmed",
+        "Your reservation was made successfully.",
+        `Room: ${data.room_name} | Date: ${data.date} | Start time: ${data.start_time} | End time: ${data.end_time}`,
+        "View My Reservations",
+        () => { window.location.href = "/staff/my-reservations.html"; }
+      );
+      await refreshAvail(slot);
+
+    } else if (status === 409) {
+      showNotice(
+        "error", "Reservation Refused – Room Already Booked",
+        "The reservation request was refused because the room is already booked.",
+        null, "Browse Other Rooms", () => refreshAvail(slot)
+      );
+      await refreshAvail(slot);
+
+    } else if (status === 422) {
+      const reason = data?.reason ?? "";
+      const isHours = /hour|weekday/i.test(reason);
+      showNotice(
+        "error",
+        isHours ? "Reservation Refused – Outside Office Hours" : "Reservation Refused",
+        isHours
+          ? "The reservation request was refused because bookings are allowed only during weekday office hours."
+          : "The reservation request was refused because " + reason,
+        isHours ? "Allowed hours: 08:00 to 18:00 Monday to Friday. Bookings outside these hours are refused." : null,
+        isHours ? "Select Valid Time Slot" : null,
+        isHours ? () => inpDate.focus() : null
+      );
+      setDisabled([btnCheck, ...document.querySelectorAll(".btn-reserve")], false);
+
+    } else {
+      showNotice("error", "Reservation Refused",
+        data?.reason ?? "Something went wrong. Please try again.",
+        null, null, null);
+      setDisabled([btnCheck, ...document.querySelectorAll(".btn-reserve")], false);
+    }
+  }
+
+  async function refreshAvail(slot) {
+    const { status, data } = await apiCall(
+      "GET",
+      `/api/availability?date=${encodeURIComponent(slot.date)}&start=${encodeURIComponent(slot.start)}&end=${encodeURIComponent(slot.end)}`,
+      null
+    );
+    setDisabled([btnCheck, ...document.querySelectorAll(".btn-reserve")], false);
+    if (status === 200 && data) { _lastSlot = slot; renderRooms(_rooms, data); }
+  }
+
+  // ── Field-error helpers ───────────────────────────────────────────────────
+  function setFieldError(id, msg) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = msg;
+  }
+  function clearFieldErrors() {
+    ["err-date", "err-start", "err-end"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = "";
+    });
+  }
+
+  loadRooms();
+</script>
+</body>
+</html>
+
+<!-- Notice area (HFS-002 notices appear here) -->
+<div id="notice-area" aria-live="polite"></div>
+
+<main class="content">
+
+  <!-- Slot selection form -->
+  <section class="panel" aria-label="Check availability">
+    <div class="panel-body">
+      <form id="avail-form" novalidate>
+        <div class="form-row">
+          <div class="field">
+            <label for="inp-date">Date (Mon–Fri):</label>
+            <input id="inp-date" type="date" name="date" required aria-required="true" />
+            <span class="field-error" id="err-date" aria-live="polite"></span>
+          </div>
+          <div class="field">
+            <label for="inp-start">Start:</label>
+            <input id="inp-start" type="time" name="start" required aria-required="true" />
+            <span class="field-error" id="err-start" aria-live="polite"></span>
+          </div>
+          <div class="field">
+            <label for="inp-end">End:</label>
+            <input id="inp-end" type="time" name="end" required aria-required="true" />
+            <span class="field-error" id="err-end" aria-live="polite"></span>
+          </div>
+          <div class="field" style="justify-content:flex-end">
+            <button type="submit" id="btn-check" class="btn btn-primary">Check Availability</button>
+          </div>
+        </div>
+        <p class="helper-text">Office hours: 08:00 to 18:00 on weekdays. Floors 2 to 4.</p>
+      </form>
+    </div>
+  </section>
+
+  <!-- Bookable rooms table -->
+  <section class="panel" aria-label="Bookable Rooms" aria-busy="false" id="rooms-panel">
+    <h2 class="panel-header">Bookable Rooms</h2>
+    <div class="panel-body" id="rooms-body">
+      <p class="state-loading" id="rooms-loading">Loading…</p>
+    </div>
+  </section>
+
+</main>
+
+<script src="/shared.js"></script>
+<script>
+  // ── State ────────────────────────────────────────────────────────────────
+  let _rooms = [];          // from API-001
+  let _lastSlot = null;     // { date, start, end } of last successful check
+  let _reserving = false;
+
+  const panel   = document.getElementById("rooms-panel");
+  const body    = document.getElementById("rooms-body");
+  const form    = document.getElementById("avail-form");
+  const btnCheck = document.getElementById("btn-check");
+  const inpDate = document.getElementById("inp-date");
+  const inpStart = document.getElementById("inp-start");
+  const inpEnd  = document.getElementById("inp-end");
+
+  // ── Reset Availability cells when inputs change ────────────────────────
+  [inpDate, inpStart, inpEnd].forEach(el => {
+    el.addEventListener("input", () => {
+      _lastSlot = null;
+      renderRooms(_rooms, null);
+    });
+  });
+
+  // ── Load room list on page open ───────────────────────────────────────
+  async function loadRooms() {
+    panel.setAttribute("aria-busy", "true");
+    body.innerHTML = '<p class="state-loading">Loading…</p>';
+    const { status, data } = await apiCall("GET", "/api/rooms", null);
+    panel.removeAttribute("aria-busy");
+    if (status === 200 && data?.rooms) {
+      _rooms = data.rooms;
+      renderRooms(_rooms, null);
+    } else {
+      body.innerHTML = '<p class="state-empty">No rooms are available.</p>';
+    }
+  }
+
+  // ── Render the rooms table ─────────────────────────────────────────────
+  function renderRooms(rooms, avail) {
+    if (!rooms.length) {
+      body.innerHTML = '<p class="state-empty">No rooms are available.</p>';
+      return;
+    }
+    if (avail && !avail.free.length && !avail.reserved.length) {
+      body.innerHTML = '<p class="state-empty">No rooms to show for this slot.</p>';
+      return;
+    }
+
+    const freeIds = avail ? new Set(avail.free.map(r => r.room_id)) : new Set();
+    const resIds  = avail ? new Set(avail.reserved.map(r => r.room_id)) : new Set();
+    // After a check, use room names from API-002 answer
+    const nameMap = avail
+      ? Object.fromEntries([...avail.free, ...avail.reserved].map(r => [r.room_id, r.name]))
+      : Object.fromEntries(rooms.map(r => [r.room_id, r.name]));
+
+    const displayRooms = avail ? [...avail.free, ...avail.reserved] : rooms;
+
+    let rows = "";
+    for (const room of displayRooms) {
+      const name = nameMap[room.room_id] ?? room.name;
+      let pill = "", action = "";
+      if (!avail) {
+        pill   = '<span class="not-available">Not checked</span>';
+        action = "";
+      } else if (freeIds.has(room.room_id)) {
+        const slot = _lastSlot;
+        const label = `Reserve ${escHtml(name)} on ${escHtml(slot.date)} from ${escHtml(slot.start)} to ${escHtml(slot.end)}`;
+        pill   = '<span class="pill pill-free">Free</span>';
+        action = `<button class="btn btn-primary btn-reserve" data-room="${room.room_id}"
+                    aria-label="${label}">Reserve Room</button>`;
+      } else {
+        pill   = '<span class="pill pill-reserved">Reserved</span>';
+        action = '<span class="not-available">Not Available</span>';
+      }
+      rows += `<tr>
+        <td>${escHtml(name)}</td>
+        <td>${pill}</td>
+        <td>${action}</td>
+      </tr>`;
+    }
+
+    body.innerHTML = `
+      <table class="data-table" role="table">
+        <thead>
+          <tr>
+            <th scope="col">Room Name</th>
+            <th scope="col">Availability</th>
+            <th scope="col">Action</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+
+    body.querySelectorAll(".btn-reserve").forEach(btn => {
+      btn.addEventListener("click", () => reserve(parseInt(btn.dataset.room, 10)));
+    });
+  }
+
+  // ── Check availability ─────────────────────────────────────────────────
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    clearFieldErrors();
+    const date  = inpDate.value.trim();
+    const start = inpStart.value.trim();
+    const end   = inpEnd.value.trim();
+
+    let valid = true;
+    if (!date)  { showFieldError("err-date",  "Please fill in this field."); valid = false; }
+    if (!start) { showFieldError("err-start", "Please fill in this field."); valid = false; }
+    if (!end)   { showFieldError("err-end",   "Please fill in this field."); valid = false; }
+    if (!valid) return;
+
+    setDisabled([btnCheck], true);
+    panel.setAttribute("aria-busy", "true");
+    body.innerHTML = '<p class="state-loading">Loading…</p>';
+
+    const { status, data } = await apiCall(
+      "GET", `/api/availability?date=${encodeURIComponent(date)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`, null
+    );
+
+    panel.removeAttribute("aria-busy");
+    setDisabled([btnCheck], false);
+
+    if (status === 200 && data) {
+      _lastSlot = { date, start, end };
+      renderRooms(_rooms, data);
+    } else {
+      const reason = data?.reason ?? "Something went wrong. Please try again.";
+      showNotice("error", "Availability Error", reason, null, null, null);
+      renderRooms(_rooms, null);
+    }
+  });
+
+  // ── Reserve a room ─────────────────────────────────────────────────────
+  async function reserve(roomId) {
+    if (_reserving || !_lastSlot) return;
+    _reserving = true;
+    const slot = _lastSlot;
+
+    setDisabled([btnCheck, ...document.querySelectorAll(".btn-reserve")], true);
+    panel.setAttribute("aria-busy", "true");
+
+    const { status, data } = await apiCall("POST", "/api/reservations", {
+      room_id:    roomId,
+      date:       slot.date,
+      start_time: slot.start,
+      end_time:   slot.end,
+    });
+
+    panel.removeAttribute("aria-busy");
+    _reserving = false;
+
+    if (status === 201 && data) {
+      showNotice(
+        "success",
+        "Reservation Confirmed",
+        "Your reservation was made successfully.",
+        `Room: ${data.room_name} | Date: ${data.date} | Start time: ${data.start_time} | End time: ${data.end_time}`,
+        "View My Reservations",
+        () => { window.location.href = "/staff/my-reservations.html"; }
+      );
+      await refreshAvailability(slot);
+    } else if (status === 409) {
+      showNotice(
+        "error",
+        "Reservation Refused – Room Already Booked",
+        "The reservation request was refused because the room is already booked.",
+        (data?.room_name ?? "") + " has already been claimed for this time slot by another request.",
+        "Browse Other Rooms",
+        () => refreshAvailability(slot)
+      );
+      await refreshAvailability(slot);
+    } else if (status === 422) {
+      const reason = data?.reason ?? "";
+      const isHours = reason.toLowerCase().includes("hour") || reason.toLowerCase().includes("weekday");
+      showNotice(
+        "error",
+        isHours ? "Reservation Refused – Outside Office Hours" : "Reservation Refused",
+        isHours
+          ? "The reservation request was refused because bookings are allowed only during weekday office hours."
+          : "The reservation request was refused because " + reason,
+        isHours ? "Allowed hours: 08:00 to 18:00 Monday to Friday. Bookings outside these hours are refused." : null,
+        isHours ? "Select Valid Time Slot" : null,
+        isHours ? () => inpDate.focus() : null
+      );
+      setDisabled([btnCheck, ...document.querySelectorAll(".btn-reserve")], false);
+    } else {
+      const reason = data?.reason ?? "Something went wrong. Please try again.";
+      showNotice("error", "Reservation Refused", reason, null, null, null);
+      setDisabled([btnCheck, ...document.querySelectorAll(".btn-reserve")], false);
+    }
+  }
+
+  async function refreshAvailability(slot) {
+    const { status, data } = await apiCall(
+      "GET", `/api/availability?date=${encodeURIComponent(slot.date)}&start=${encodeURIComponent(slot.start)}&end=${encodeURIComponent(slot.end)}`, null
+    );
+    setDisabled([btnCheck, ...document.querySelectorAll(".btn-reserve")], false);
+    if (status === 200 && data) {
+      _lastSlot = slot;
+      renderRooms(_rooms, data);
+    }
+  }
+
+  // ── Field error helpers ────────────────────────────────────────────────
+  function showFieldError(id, msg) {
+    const el = document.getElementById(id);
+    if (el) { el.textContent = msg; el.setAttribute("aria-live", "assertive"); }
+  }
+  function clearFieldErrors() {
+    ["err-date", "err-start", "err-end"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = "";
+    });
+  }
+
+  loadRooms();
+</script>
+</body>
+</html>

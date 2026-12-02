@@ -127,6 +127,20 @@
         5250
       ],
       "enabled": true
+    },
+    {
+      "name": "ClearFrame",
+      "subtitle": "Upload a video, let Claude find the watermarks, and get a clean copy at the same resolution in Downloads",
+      "group": "Media Tools",
+      "icon": "public/icons/sparkles.svg",
+      "dir": "ClearFrame",
+      "start": "./start.sh",
+      "url": "http://localhost:5270",
+      "ports": [
+        8090,
+        5270
+      ],
+      "enabled": true
     }
   ]
 }

@@ -154,6 +154,7 @@ function App() {
   const [linkedinError, setLinkedinError] = useState(null)
   const [linkedinStyle, setLinkedinStyle] = useState('professional')
   const [linkedinExporting, setLinkedinExporting] = useState(false)
+  const [linkedinPngBusy, setLinkedinPngBusy] = useState(false)
   const [linkedinTitle, setLinkedinTitle] = useState('Morning Edition')
   const [copiedIndex, setCopiedIndex] = useState(null)
   const [provider, setProvider] = useState(() => localStorage.getItem('modelProvider') || 'ibm_ica')
@@ -199,8 +200,9 @@ function App() {
 
     const progressSteps = [
       'Fetching stories from source…',
-      'Enriching with Gemini AI…',
-      'Claude is writing editorial…',
+      'Shortlisting the top stories…',
+      'Reading the original articles…',
+      'Claude is writing & fact-checking…',
       'Rendering magazine layout…',
     ]
 
@@ -209,7 +211,7 @@ function App() {
       step = Math.min(step + 1, progressSteps.length - 1)
       setProgress(progressSteps[step])
       setProgressStep(step)
-    }, 8000)
+    }, 12000)
 
     try {
       const response = await fetch('/api/generate', {
@@ -407,6 +409,35 @@ function App() {
     magazine_title: linkedinTitle,
     style: linkedinStyle,
   })
+
+  const downloadLinkedinPng = async (card) => {
+    if (!card) return
+    setLinkedinPngBusy(true)
+    setLinkedinError(null)
+    try {
+      const resp = await fetch('/api/linkedin-image/png', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ card, style: linkedinStyle }),
+      })
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}))
+        throw new Error(err.detail || 'PNG export failed')
+      }
+      const blob = await resp.blob()
+      const match = (resp.headers.get('Content-Disposition') || '').match(/filename="(.+)"/)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = match ? match[1] : 'linkedin-card.png'
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (e) {
+      setLinkedinError(e.message)
+    } finally {
+      setLinkedinPngBusy(false)
+    }
+  }
 
   const exportLinkedinHtml = async () => {
     if (!linkedinPosts) return
@@ -702,7 +733,7 @@ function App() {
               <div className="mt-6">
                 <div className="flex items-center gap-3 mb-2">
                   <div className="flex gap-1">
-                    {[0, 1, 2, 3].map(i => (
+                    {[0, 1, 2, 3, 4].map(i => (
                       <div
                         key={i}
                         className={`h-1.5 w-8 rounded-full transition-colors duration-500 ${
@@ -869,7 +900,7 @@ function App() {
               <span className="text-sky-500">{Icons.linkedin}</span>
               <div>
                 <h3 className="font-semibold text-stone-800 text-lg">LinkedIn Post</h3>
-                <p className="text-stone-400 text-xs mt-0.5">One teaser post for the whole edition — paste your page link where shown, then copy</p>
+                <p className="text-stone-400 text-xs mt-0.5">Post + image card for the day's strongest story — upload the PNG, paste the post, add the link as the first comment</p>
               </div>
               <button onClick={() => setLinkedinModalOpen(false)} className="ml-auto text-stone-400 hover:text-stone-600 p-1 rounded-lg hover:bg-stone-100 transition-colors">
                 {Icons.x}
@@ -933,8 +964,8 @@ function App() {
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                   </svg>
-                  <p className="text-stone-500 text-sm font-medium">Claude is writing your LinkedIn teaser post…</p>
-                  <p className="text-stone-400 text-xs mt-1">This takes about 10–20 seconds</p>
+                  <p className="text-stone-500 text-sm font-medium">Claude is picking the day's strongest story and writing the post…</p>
+                  <p className="text-stone-400 text-xs mt-1">This takes about 20–40 seconds</p>
                 </div>
               )}
 
@@ -1006,6 +1037,58 @@ function App() {
                       {item.post}
                     </pre>
                   </div>
+
+                  {/* Share card preview + PNG download */}
+                  {item.svgs?.[linkedinStyle] && (
+                    <div className="px-4 pb-4">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className={`text-xs font-semibold uppercase tracking-wider ${linkedinStyle === 'dark' ? 'text-slate-400' : 'text-stone-500'}`}>
+                          Image card · story: {item.story_headline}
+                        </span>
+                        <button
+                          onClick={() => downloadLinkedinPng(item.card)}
+                          disabled={linkedinPngBusy}
+                          className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white transition-all disabled:opacity-50 shrink-0 ml-3"
+                        >
+                          {linkedinPngBusy ? (
+                            <svg className="animate-spin h-3.5 w-3.5" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
+                          ) : Icons.download}
+                          Download PNG
+                        </button>
+                      </div>
+                      <img
+                        src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(item.svgs[linkedinStyle])}`}
+                        alt={`LinkedIn card: ${item.card?.title || ''}`}
+                        className="w-full max-w-sm mx-auto rounded-lg border border-stone-200 shadow-sm"
+                      />
+                      <p className={`text-[11px] mt-2 text-center ${linkedinStyle === 'dark' ? 'text-slate-500' : 'text-stone-400'}`}>
+                        Pick a style above to change the card theme. PNG is 2160×2700 (4:5), the tallest ratio LinkedIn shows uncropped.
+                      </p>
+                    </div>
+                  )}
+
+                  {/* First comment (link goes here, not in the post body) */}
+                  {item.first_comment && (
+                    <div className={`px-4 py-3 border-t flex items-start gap-3 ${
+                      linkedinStyle === 'dark' ? 'border-slate-600 bg-slate-800' : 'border-stone-100 bg-stone-50'
+                    }`}>
+                      <div className="min-w-0 flex-1">
+                        <p className={`text-xs font-semibold uppercase tracking-wider mb-1 ${linkedinStyle === 'dark' ? 'text-slate-400' : 'text-stone-500'}`}>
+                          Post this as the first comment
+                        </p>
+                        <p className={`text-xs break-words ${linkedinStyle === 'dark' ? 'text-slate-300 font-mono' : 'text-stone-600'}`}>{item.first_comment}</p>
+                      </div>
+                      <button
+                        onClick={() => copyToClipboard(item.first_comment, `c${idx}`)}
+                        className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg transition-all shrink-0 ${
+                          copiedIndex === `c${idx}` ? 'bg-emerald-500 text-white' : 'bg-sky-600 hover:bg-sky-700 text-white'
+                        }`}
+                      >
+                        {copiedIndex === `c${idx}` ? Icons.check : Icons.copy}
+                        {copiedIndex === `c${idx}` ? 'Copied!' : 'Copy'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -1013,7 +1096,7 @@ function App() {
             {/* Modal Footer */}
             {linkedinPosts && (
               <div className="px-6 py-4 border-t border-stone-100 flex items-center justify-between shrink-0">
-                <p className="text-xs text-stone-400">{linkedinPosts.length} posts · <span className="capitalize">{linkedinStyle}</span> style</p>
+                <p className="text-xs text-stone-400">1 post + image card · <span className="capitalize">{linkedinStyle}</span> style</p>
                 <button
                   onClick={() => setLinkedinModalOpen(false)}
                   className="px-5 py-2.5 rounded-xl text-sm font-medium text-stone-500 hover:text-stone-700 hover:bg-stone-100 transition-colors"

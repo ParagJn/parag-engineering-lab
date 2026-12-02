@@ -177,7 +177,7 @@ class Registry:
                 "files": [f["name"] for f in st.get("files", [])],
                 "rows": (st.get("readiness") or {}).get("total_rows"),
                 "title": ((dash.get("story") or {}).get("headline") or {}).get("title") if dash else None,
-                "stage": "dashboard" if dash else "readiness" if st.get("readiness") else "upload",
+                "stage": "dashboard" if dash else "analysis" if st.get("analyses") else "readiness" if st.get("readiness") else "upload",
                 "example": bool(st.get("example")),
             })
         return out

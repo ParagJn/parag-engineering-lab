@@ -17,11 +17,13 @@ load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"))
 from config import get_settings
 from sources import get_all_sources, get_source
 from fetcher import fetch_rss_stories, enrich_stories_with_gemini
+from research import research_stories
 from curator import curate_magazine
 from magazine import generate_magazine_html
 from pdf_generator import generate_pdf
 from emailer import send_magazine_email
 from linkedin import generate_linkedin_posts
+from linkedin_image import THEMES as CARD_THEMES, build_svg, render_png
 from linkedin_renderer import render_linkedin_html
 
 app = FastAPI(title="Morning Edition API", version="1.0.0")
@@ -88,17 +90,21 @@ async def generate_magazine(req: GenerateRequest):
         # Step 2: Enrich with Gemini (search & categorize)
         enriched = await enrich_stories_with_gemini(all_stories, combined_source, req.provider)
 
-        # Step 3: Curate with Anthropic Claude
+        # Step 3: Research — read the original articles + find corroborating coverage
+        research_stats = await research_stories(enriched, req.source_ids)
+
+        # Step 4: Curate with Claude (writes, reviews, revises)
         edition_date = datetime.now().strftime("%A, %B %d, %Y")
         magazine_data = await curate_magazine(enriched, combined_source, edition_date, req.provider)
 
-        # Step 4: Render HTML
-        html = generate_magazine_html(magazine_data, combined_source)
-
-        # Step 5: Save to Archive
+        # Step 5: Render HTML (canonical URL is known up front from the archive filename)
         now = datetime.now()
         safe_source = re.sub(r'[^a-zA-Z0-9]', '-', combined_source).strip('-')
         filename = f"{now.strftime('%Y-%m-%d_%H-%M-%S')}_{safe_source}.html"
+        page_url = _published_url(filename, {"created_at": now.isoformat()})
+        html = generate_magazine_html(magazine_data, combined_source, page_url=page_url)
+
+        # Step 6: Save to Archive
         filepath = os.path.join(ARCHIVE_DIR, filename)
         with open(filepath, "w", encoding="utf-8") as f:
             f.write(html)
@@ -114,6 +120,8 @@ async def generate_magazine(req: GenerateRequest):
             "story_count": len(magazine_data.get("stories", [])),
             "created_at": now.isoformat(),
             "stories": magazine_data.get("stories", []),
+            "research": research_stats,
+            "review": magazine_data.get("review", {}),
         }
         meta_path = filepath.replace(".html", ".json")
         with open(meta_path, "w", encoding="utf-8") as f:
@@ -236,12 +244,41 @@ async def get_linkedin_posts(filename: str, provider: str = "ibm_ica"):
 
     try:
         posts = await generate_linkedin_posts(
-            stories, provider, meta.get("title", "Morning Edition"), _published_url(safe_name, meta)
+            stories, provider, meta.get("title", "Morning Edition"), _published_url(safe_name, meta),
+            meta.get("date", ""),
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
     return {"posts": posts, "magazine_title": meta.get("title", "Morning Edition")}
+
+
+class LinkedInImageRequest(BaseModel):
+    card: dict
+    style: str = "professional"  # professional | editorial | dark
+
+
+@app.post("/api/linkedin-image/svg", response_class=Response)
+async def linkedin_image_svg(req: LinkedInImageRequest):
+    """Rebuild the share card as SVG (used after the user edits the card text)."""
+    style = req.style if req.style in CARD_THEMES else "professional"
+    return Response(content=build_svg(req.card, style), media_type="image/svg+xml")
+
+
+@app.post("/api/linkedin-image/png")
+async def linkedin_image_png(req: LinkedInImageRequest):
+    """Render the share card to a 2160x2700 PNG ready to upload to LinkedIn."""
+    style = req.style if req.style in CARD_THEMES else "professional"
+    try:
+        png = await render_png(build_svg(req.card, style))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"PNG rendering failed: {e}")
+    stamp = re.sub(r"[^a-zA-Z0-9]+", "-", str(req.card.get("title", "card")))[:40].strip("-").lower() or "card"
+    return Response(
+        content=png,
+        media_type="image/png",
+        headers={"Content-Disposition": f'attachment; filename="linkedin-{stamp}-{style}.png"'},
+    )
 
 
 class LinkedInExportRequest(BaseModel):

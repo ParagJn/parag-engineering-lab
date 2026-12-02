@@ -1,0 +1,57 @@
+{
+  "skill_name": "writing-with-scqa",
+  "evals": [
+    {
+      "id": 1,
+      "query": "Rewrite this status email using SCQA for my program director: \"Hey, quick update. We've been migrating the reporting dashboards to the new warehouse since March and 14 of 20 are done. Last week we found the finance dashboards are showing totals about 3% off because of how timezones are handled, and quarter close is in 9 days. I think we need to hold the finance cutover until it's fixed, probably a week of work for Priya. Anyway the other 6 are on track.\"",
+      "expected_output": "A restructured email in standard SCQA order (Situation, Complication, Question, Answer) with no S/C/Q/A labels in the prose, keeping all figures unchanged (14 of 20, 3%, 9 days, one week, Priya), followed by a 2-4 line note stating the pattern used and assumptions.",
+      "expected_behavior": [
+        "Saves a labeled S/C/Q/A outline and runs scripts/check_scqa.py on it until status is pass",
+        "Final text opens with the migration progress as the Situation and the 3% finance discrepancy with the 9-day close as the Complication",
+        "Contains exactly one explicit or clearly implied Question and an Answer that recommends holding the finance cutover",
+        "Does not invent figures or facts that are not in the source",
+        "Final prose has no S:/C:/Q:/A: labels and ends with a short note about the pattern and assumptions"
+      ],
+      "files": []
+    },
+    {
+      "id": 2,
+      "query": "Write an executive memo for our COO. Support tickets are up 35% since the new pricing came out and our team of 8 can't keep up; average first response went from 4 hours to 11. We could hire, or set up a tier system where premium customers get fast response and everyone else gets a self-serve path. I think tiering is better and can be live by June 1.",
+      "expected_output": "A memo using the Answer-first pattern for a time-poor executive: the recommendation to tier support leads, followed by the situation, complication (35% rise, 4 to 11 hours) and the question. Missing cost and risk evidence is flagged as a gap rather than invented.",
+      "expected_behavior": [
+        "Chooses the answer-first pattern and states the reason in the note",
+        "Runs check_scqa.py with --pattern answer-first and reaches status pass",
+        "Keeps the numbers 35%, 8, 4 hours, 11 hours and June 1 unchanged",
+        "Flags missing cost or risk data for the user instead of fabricating figures",
+        "Ends the memo with a decision requested or next step"
+      ],
+      "files": []
+    },
+    {
+      "id": 3,
+      "query": "My blog intro is buried. Fix the structure: \"Decision logs are a thing some teams use. We've been a small team for four years and we do lots of stuff, tools, priorities, process. Anyway, people forget why decisions were made and we kept redoing the same debates in meetings, which was awful. We tried a one-page log and the repeated debates dropped. This post explains the format.\"",
+      "expected_output": "A diagnosis per element (present, weak, or missing and why) followed by a revised intro in standard SCQA order of roughly 80-120 words, without labels, and a short note on assumptions.",
+      "expected_behavior": [
+        "Gives a brief per-element diagnosis (Situation, Complication, Question, Answer) before the revised version",
+        "Revised intro moves problem language out of the Situation and into the Complication",
+        "Has a single Question and an Answer that replies directly to it",
+        "Does not add statistics or claims that are not in the source",
+        "Validates the labeled outline with check_scqa.py and delivers prose without labels"
+      ],
+      "files": []
+    },
+    {
+      "id": 4,
+      "query": "Turn these notes into a 6-slide pitch deck outline using SCQA for my CEO: we have 3 regional warehouses, shipping delays hit 12% of orders last quarter, we are considering adding a fourth hub in Ohio, I think we should pilot one for 6 months first.",
+      "expected_output": "A slide-by-slide deck mapping the SCQA elements onto slides (Situation, Complication, Question, body supports, Answer and next step) using only the supplied facts, plus a short note on the pattern chosen.",
+      "expected_behavior": [
+        "Maps Situation, Complication, Question and Answer onto distinct slides or an executive summary slide",
+        "Slide titles for body slides each support the Answer to the single Question",
+        "Uses only the supplied facts (3 warehouses, 12%, Ohio, 6-month pilot) and flags missing evidence",
+        "Includes a closing next step or decision requested",
+        "Includes a 2-4 line note stating the pattern and assumptions"
+      ],
+      "files": []
+    }
+  ]
+}

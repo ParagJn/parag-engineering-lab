@@ -303,8 +303,30 @@ def build_table(name: str, source: str, raw: pd.DataFrame, skipped: int = 0,
         data[nm] = infer_column(col, info, forced)
         cols.append(info)
     frame = pd.DataFrame(data)
+    frame, cols, dupes = _drop_repeated_columns(frame, cols)
+    for c in cols:
+        if c.name in dupes:
+            c.notes.append("repeated column: " + ", ".join(dupes[c.name]) + " held exactly the same values and was removed")
     return TableData(name=name, source=source, frame=frame, columns=cols,
                      skipped_lines=skipped, header_row=header_idx, dropped_empty_rows=dropped)
+
+
+def _drop_repeated_columns(frame: pd.DataFrame, cols: list[ColumnInfo]) -> tuple[pd.DataFrame, list[ColumnInfo], dict[str, list[str]]]:
+    """Merged header cells in a spreadsheet arrive as the same column several times. A later column with the same
+    label whose values are exactly the first one's carries nothing new and would be counted twice in every chart."""
+    keep: list[ColumnInfo] = []
+    first: dict[str, ColumnInfo] = {}
+    dropped: dict[str, list[str]] = {}
+    for c in cols:
+        key = c.label.strip().lower()
+        base = first.get(key)
+        if base is not None and len(frame) and frame[c.name].equals(frame[base.name]):
+            dropped.setdefault(base.name, []).append(c.name)
+            continue
+        first.setdefault(key, c)
+        keep.append(c)
+    gone = [n for names in dropped.values() for n in names]
+    return frame.drop(columns=gone), keep, dropped
 
 
 def read_file(path: Path, existing_names: set[str], overrides: dict | None = None,

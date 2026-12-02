@@ -57,7 +57,7 @@ def ingest_all(ds) -> dict:
     st.update({
         "profiles": {t: [c.to_dict() for c in cols] for t, cols in profiles.items()},
         "rows": rows, "ingest": info, "sources": sources, "readiness": readiness,
-        "scopes": None, "dashboards": {}, "ingested": time.time(),
+        "scopes": None, "dashboards": {}, "analyses": {}, "ingested": time.time(),
     })
     ds.save()
     return readiness
@@ -69,6 +69,7 @@ def apply_setup(ds, setup: dict) -> list[dict]:
     scopes = build_scopes(ds.con, st, setup)
     st["scopes"] = scopes
     st["dashboards"] = {}
+    st["analyses"] = {}
     ds.save()
     return scopes
 
