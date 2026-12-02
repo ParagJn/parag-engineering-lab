@@ -1,5 +1,5 @@
 import ELK from 'elkjs/lib/elk.bundled.js'
-import { FONT, LINE, TYPE } from './theme'
+import { LINE, TYPE } from './theme'
 import { snap4, textWidth, wrapText } from './measure'
 
 const elk = new ELK()
@@ -12,7 +12,7 @@ const widest = (lines, size, family, weight) => Math.max(0, ...lines.map((line) 
  * Wrap the text first, then size the shape to the wrapped text, so nothing can overflow its box.
  * A diamond is only as wide as its text allows at the corners, so it gets its own sizing and no sublabel.
  */
-function nodeSize(node) {
+function nodeSize(node, FONT) {
   if (node.kind === 'decision') {
     const labelLines = wrapText(node.label, 120, TYPE.node, FONT.sans, 500, 3)
     const tw = widest(labelLines, TYPE.node, FONT.sans, 500)
@@ -73,7 +73,7 @@ function outlineDistance(p, r) {
   return Math.min(p.x - r.x, r.x + r.w - p.x, p.y - r.y, r.y + r.h - p.y)
 }
 
-export async function layoutGraph(spec) {
+export async function layoutGraph(spec, FONT) {
   const direction = spec.direction === 'LR' ? 'RIGHT' : 'DOWN'
 
   // Groups with nothing inside would collapse to a dot; drop them.
@@ -99,7 +99,7 @@ export async function layoutGraph(spec) {
     parent.children.push(elkGroups.get(group.id))
   }
   for (const node of spec.nodes) {
-    const size = nodeSize(node)
+    const size = nodeSize(node, FONT)
     sizes.set(node.id, size)
     const parent = node.group && groupIds.has(node.group) ? elkGroups.get(node.group) : root
     parent.children.push({ id: `n:${node.id}`, width: size.w, height: size.h })

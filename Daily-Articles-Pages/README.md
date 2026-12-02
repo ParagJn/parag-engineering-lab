@@ -9,11 +9,17 @@ AI-curated daily tech magazine generator. Select from 10 top tech news sources (
 ```
 RSS Feeds (10 sources)
     ↓
-Gemini 2.0 Flash — enriches, categorizes, picks top 10 stories
+Gemini — categorizes and shortlists the top 10 stories
     ↓
-Claude Sonnet 4 — writes editorial headlines, body, pull quotes, assigns spread styles
+Research (research.py) — fetches each original article's full text, finds the same story
+                         in the other feeds for corroboration
     ↓
-Self-contained HTML magazine with TOC, SEO, JSON-LD, 10 visual spreads
+Claude — writes answer-first stories grounded in that text (curator.py)
+    ↓
+Editorial review (quality.py) — flags hype phrases, numbers not in the sources, thin
+                                bodies; Claude revises only the flagged stories (one pass)
+    ↓
+Self-contained HTML magazine: canonical, OG/Twitter, NewsArticle JSON-LD @graph, 10 spreads
 ```
 
 ## Features
@@ -26,6 +32,7 @@ Self-contained HTML magazine with TOC, SEO, JSON-LD, 10 visual spreads
 - **Archive System** — Every generated magazine is saved to disk with metadata; browse, reload, delete, or regenerate from the sidebar
 - **Delete & Regenerate** — Available in both the archive sidebar and the main action bar
 - **PDF Export** — Chromium-rendered PDF with pixel-perfect styling and clickable hyperlinks (via Playwright)
+- **LinkedIn Post + Image Card** — Picks the day's strongest story, writes a grounded post (hook, 3 takeaways, analysis, closing question), and builds a 1080×1350 share card (3 themes) you download as a 2160×2700 PNG. The edition link is given separately to paste as the first comment
 - **Email Newsletter** — Send a styled HTML digest with the full magazine PDF attached via SMTP
 
 ## News Sources
@@ -50,7 +57,12 @@ Self-contained HTML magazine with TOC, SEO, JSON-LD, 10 visual spreads
 │   ├── main.py          # FastAPI app, API endpoints, archive management
 │   ├── sources.py       # 10 news source configurations (RSS feeds)
 │   ├── fetcher.py       # RSS fetching (httpx + feedparser) + Gemini enrichment
-│   ├── curator.py       # Anthropic Claude editorial curation
+│   ├── research.py      # Fetches full article text + cross-outlet corroboration (SSRF-guarded)
+│   ├── curator.py       # Claude editorial curation: grounded prompt, review, one revision pass
+│   ├── linkedin.py      # LinkedIn post + card text for the day's top story (grounded, reviewed)
+│   ├── linkedin_image.py # Card text -> fixed-layout SVG -> PNG (Playwright)
+│   ├── quality.py       # Deterministic review: hype phrases, ungrounded numbers, SEO lengths
+│   ├── llm_json.py      # Tolerant JSON parsing of model replies
 │   ├── magazine.py      # HTML magazine renderer (spreads, TOC, SEO, JSON-LD)
 │   ├── pdf_generator.py # PDF export via Playwright (headless Chromium)
 │   ├── emailer.py       # Email delivery with PDF attachment (SMTP)
@@ -90,6 +102,13 @@ Create a `.env` file in the project root:
 ```
 ANTHROPIC_API_KEY=sk-ant-...
 GEMINI_API_KEY=AI...
+
+# Optional but recommended for SEO: where editions are published, and a 1200x630 share image
+PUBLIC_BASE_URL=https://yourname.github.io/yourrepo/articles
+OG_IMAGE_URL=https://yourname.github.io/yourrepo/articles/og-cover.png
+SITE_NAME=Morning Edition
+# Set to false to skip reading the original articles (faster, lower quality)
+RESEARCH_ENABLED=true
 
 # Optional: Email delivery
 SMTP_HOST=smtp.gmail.com
@@ -133,6 +152,8 @@ Open [http://localhost:5173](http://localhost:5173).
 | `DELETE` | `/api/archive/{filename}` | Delete a specific archive entry |
 | `DELETE` | `/api/archive` | Clear all archives |
 | `GET` | `/api/archive/{filename}/pdf` | Download magazine as PDF |
+| `POST` | `/api/linkedin-image/png` | Render a LinkedIn card `{ card, style }` to PNG |
+| `POST` | `/api/linkedin-image/svg` | Same card as SVG |
 | `POST` | `/api/send-email` | Send magazine email `{ filename, to_emails: [...] }` |
 
 ## Tech Stack
@@ -147,3 +168,9 @@ Open [http://localhost:5173](http://localhost:5173).
 | PDF Generation | Playwright (headless Chromium) |
 | Email | smtplib (SMTP/TLS) |
 | Fonts | Fraunces, Inter, JetBrains Mono |
+
+## Credits
+
+The research-quality rules, news-analysis story structure, editorial-review checks and SEO/schema
+checklist were adapted from [claude-blog](https://github.com/AgriciDaniel/claude-blog)
+by AgriciDaniel (MIT License).

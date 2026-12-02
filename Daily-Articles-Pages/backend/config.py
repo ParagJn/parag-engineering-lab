@@ -28,6 +28,14 @@ class Settings(BaseSettings):
 
     # Where published editions live, e.g. https://paragjn.github.io/parag-engineering-lab/articles
     public_base_url: str = ""
+    # Publisher name used in <title>/JSON-LD/footer, and an optional 1200x630 share image
+    # (absolute URL, e.g. https://.../articles/og-cover.png). Omitted from the page when blank.
+    site_name: str = "Morning Edition"
+    og_image_url: str = ""
+
+    # Research step: read the original articles before writing (set RESEARCH_ENABLED=false to skip)
+    research_enabled: bool = True
+    article_fetch_timeout: int = 12
 
     model_config = SettingsConfigDict(
         env_file=str(_ENV_FILE),

@@ -179,6 +179,7 @@ export type DatasetSummary = {
   setup: any;
   scopes: Scope[];
   dashboards: string[];
+  analyses?: string[];
   min_rows: number;
   example: boolean;
   refresh?: DataRefresh | null;
@@ -233,3 +234,28 @@ export type DeckPalette = {
 };
 export type DeckOptions = { default_design: string; default_palette: string; designs: DeckDesign[]; palettes: DeckPalette[] };
 export type DeckChoice = { design: string; palette: string; regenerate?: boolean };
+
+export type AnalysisColumn = {
+  name: string;
+  label: string;
+  role: string;
+  dtype: string;
+  unit?: Unit | null;
+  missing_pct: number;
+  distinct?: number;
+  stats: Record<string, any>;
+  top: [string, number][];
+  unrated: number;
+};
+
+export type Analysis = {
+  scope: string;
+  label: string;
+  generated: number;
+  overview: { rows: number; columns: number; completeness: number; period: string | null; roles: Record<string, number> };
+  observations: { text: string; panel?: string }[];
+  columns: AnalysisColumn[];
+  relationships: { x: string; y: string; r: number; strength: string }[];
+  sections: { key: string; heading: string; blurb: string; panels: string[] }[];
+  panels: Record<string, Panel>;
+};

@@ -103,7 +103,7 @@ stop_apps() {
         kill -CONT -- "-$pid" 2>/dev/null || true
     done
 
-    # Grace period (2s). Checks the whole group, so a lingering uvicorn/vite is noticed
+    # Grace period (6s). Checks the whole group, so a lingering uvicorn/vite is noticed
     # even after its wrapper script has exited.
     local tick pending
     for ((tick = 0; tick <= GRACE_TICKS; tick++)); do

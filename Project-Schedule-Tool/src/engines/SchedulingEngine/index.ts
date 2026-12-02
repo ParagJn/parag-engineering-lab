@@ -63,6 +63,33 @@ export function parseDependencies(depStr: string): number[] {
     .filter(val => !isNaN(val) && val > 0);
 }
 
+// Helper: Rewrite dependency references after rows were inserted, deleted or moved.
+// Dependencies point at row positions (1-based), so when positions change the
+// references must follow the tasks they meant, not the numbers they happened to hold.
+// `before` is the task list as it was (positions define the old numbering) and
+// `after` is the new list. A reference to a task that no longer exists is dropped.
+export function remapDependencies(before: Task[], after: Task[]): Task[] {
+  const oldIndexToId = new Map<number, string>();
+  before.forEach((t, i) => oldIndexToId.set(i + 1, t.id));
+  const idToNewIndex = new Map<string, number>();
+  after.forEach((t, i) => idToNewIndex.set(t.id, i + 1));
+
+  return after.map(task => {
+    const deps = parseDependencies(task.dependency);
+    if (deps.length === 0) return task;
+
+    const remapped: number[] = [];
+    deps.forEach(oldIdx => {
+      const id = oldIndexToId.get(oldIdx);
+      const newIdx = id !== undefined ? idToNewIndex.get(id) : undefined;
+      if (newIdx !== undefined && !remapped.includes(newIdx)) remapped.push(newIdx);
+    });
+
+    const dependency = remapped.join(',');
+    return dependency === task.dependency ? task : { ...task, dependency };
+  });
+}
+
 // Helper: Calculate Friday of the week containing a date
 export function getFridayOfWeek(date: dayjs.Dayjs): dayjs.Dayjs {
   const day = date.day();
@@ -146,6 +173,7 @@ export function calculateSchedule(
 
     // Determine start date
     let startDate = projectStartDate;
+    let hasResolvedDependency = false;
 
     // Resolve dependencies (if not circular)
     if (!circularTasks.has(task.id)) {
@@ -166,14 +194,18 @@ export function calculateSchedule(
       });
 
       if (maxParentFinish) {
-        // Child starts on the Monday of the week after the parent task finishes
-        const parentFriday = getFridayOfWeek(maxParentFinish);
-        startDate = parentFriday.add(3, 'day'); // Friday + 3 days = next Monday
+        // Rule 7: child starts the working day after the latest parent finishes.
+        // Adding one calendar day and letting moveToWorkingDay (below) skip any
+        // weekend/holiday gives exactly "parent finish + 1 working day".
+        startDate = (maxParentFinish as dayjs.Dayjs).add(1, 'day');
+        hasResolvedDependency = true;
       }
     }
 
-    // Manual start date override if specified and valid
-    if (task.manualStartDate && dayjs(task.manualStartDate).isValid()) {
+    // Manual start date override — only for tasks whose start is not driven by a
+    // dependency. A dependency always wins, otherwise a stale pinned date would
+    // stop the task (and everything after it) from following its predecessor.
+    if (!hasResolvedDependency && task.manualStartDate && dayjs(task.manualStartDate).isValid()) {
       startDate = dayjs(task.manualStartDate);
     }
 

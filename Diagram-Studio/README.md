@@ -26,7 +26,12 @@ Per diagram: SVG and PNG export, and a redraw with an optional plain-language in
 Frontend http://localhost:5250, API http://localhost:8070/docs. Needs `backend/.env` with `IBM_ICA_ENDPOINT` and
 `IBM_ICA_API_KEY` (see `backend/.env.example`).
 
-## Adding styles later
+## Styles
 
-A theme is an object in `frontend/src/diagram/theme.js`; the renderer takes it as a prop. Layout is separate from
-colour, so a draw.io-like or Visio-like style is a new theme plus shape tweaks keyed on `theme.style`.
+Pick one in the header; each has a light and a dark mode. Editorial (the original), draw.io (grid canvas, pastel fills),
+Visio (solid blue shapes, container header bars), Notion (soft tinted blocks, large radius) and Cloud vendor (AWS-like:
+white tiles with an icon badge, colour-coded container borders with an icon tab).
+
+A style is a builder in `frontend/src/diagram/theme.js` that returns a plain theme object (colours, fonts, per-kind node
+looks, container look); the renderer reads everything from it. Text is measured in the style's fonts, so changing
+style lays the diagram out again. Exports of the system-font styles skip font embedding.

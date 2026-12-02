@@ -22,7 +22,7 @@ export function AskPanel({ dsId, scope, filters, open, onClose, onPin, llm }: {
   filters: Filter[];
   open: boolean;
   onClose: () => void;
-  onPin: (p: Panel) => Promise<void>;
+  onPin?: (p: Panel) => Promise<void>;
   llm: boolean | null;
 }) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -159,17 +159,19 @@ export function AskPanel({ dsId, scope, filters, open, onClose, onPin, llm }: {
               {m.result?.panel && (
                 <div className="mt-3">
                   <PanelCard panel={m.result.panel} actions={{ onRunSql: (sql) => api.sql(dsId, scope, sql) }} />
-                  <button
-                    disabled={m.pinned}
-                    onClick={async () => {
-                      await onPin(m.result!.panel!);
-                      setMsgs((ms) => ms.map((x, k) => (k === i ? { ...x, pinned: true } : x)));
-                    }}
-                    className="mt-2 inline-flex items-center gap-1.5 text-[12.5px] text-accent hover:underline disabled:text-muted disabled:no-underline"
-                  >
-                    <IconPin className="w-3.5 h-3.5" />
-                    {m.pinned ? "Pinned to dashboard" : "Pin to dashboard"}
-                  </button>
+                  {onPin && (
+                    <button
+                      disabled={m.pinned}
+                      onClick={async () => {
+                        await onPin(m.result!.panel!);
+                        setMsgs((ms) => ms.map((x, k) => (k === i ? { ...x, pinned: true } : x)));
+                      }}
+                      className="mt-2 inline-flex items-center gap-1.5 text-[12.5px] text-accent hover:underline disabled:text-muted disabled:no-underline"
+                    >
+                      <IconPin className="w-3.5 h-3.5" />
+                      {m.pinned ? "Pinned to dashboard" : "Pin to dashboard"}
+                    </button>
+                  )}
                 </div>
               )}
               {!!m.result?.follow_ups?.length && (

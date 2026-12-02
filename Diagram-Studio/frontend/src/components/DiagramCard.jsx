@@ -4,11 +4,12 @@ import Diagram, { frameSize } from '../diagram/Diagram'
 import Viewport from './Viewport'
 import { layoutDiagram } from '../diagram/layout'
 import { animatableElements } from '../diagram/animation'
-import { THEMES, TYPE_LABELS } from '../diagram/theme'
+import { TYPE_LABELS, getTheme } from '../diagram/theme'
 import { createAnimation } from '../lib/api'
 import { downloadPng, downloadSvg } from '../lib/export'
 
-export default function DiagramCard({ item, state, themeId, onRedraw }) {
+export default function DiagramCard({ item, state, styleId, mode: colorMode, onRedraw }) {
+  const theme = getTheme(styleId, colorMode)
   const svgBox = useRef(null)
   const [layout, setLayout] = useState(null)
   const [layoutError, setLayoutError] = useState('')
@@ -33,13 +34,13 @@ export default function DiagramCard({ item, state, themeId, onRedraw }) {
     setLayout(null)
     setLayoutError('')
     if (!spec) return undefined
-    layoutDiagram(spec)
+    layoutDiagram(spec, theme.fonts)
       .then((result) => !cancelled && setLayout(result))
       .catch((err) => !cancelled && setLayoutError(err.message || 'The diagram could not be laid out.'))
     return () => {
       cancelled = true
     }
-  }, [spec])
+  }, [spec, theme.style]) // eslint-disable-line react-hooks/exhaustive-deps -- fonts are fixed per style
 
   const animated = mode === 'animated' && Boolean(plan)
 
@@ -257,9 +258,9 @@ export default function DiagramCard({ item, state, themeId, onRedraw }) {
           </Placeholder>
         ) : layout ? (
           <div style={{ opacity: drawing ? 0.45 : 1, transition: 'opacity 0.2s' }}>
-            <Viewport width={frameSize(layout).width} height={frameSize(layout).height}>
+            <Viewport width={frameSize(layout, theme).width} height={frameSize(layout, theme).height}>
               {/* A new key restarts the CSS animations, which is how Replay works. */}
-              <Diagram key={replay} layout={layout} theme={THEMES[themeId]} plan={animated ? plan : null} />
+              <Diagram key={replay} layout={layout} theme={theme} plan={animated ? plan : null} />
             </Viewport>
           </div>
         ) : (

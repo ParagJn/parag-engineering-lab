@@ -1,0 +1,134 @@
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 64 64"
+  role="img"
+  aria-labelledby="title desc"
+>
+  <title id="title">Technology Articles</title>
+  <desc id="desc">A black and gold icon where an article is typed out line by line with a blinking cursor, a scanning glow sweeps across the page, and circuit traces light up</desc>
+
+  <defs>
+    <linearGradient id="scan" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#D4AF37" stop-opacity="0"/>
+      <stop offset="0.7" stop-color="#D4AF37" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#F3D77A" stop-opacity="0.55"/>
+    </linearGradient>
+    <clipPath id="docClip">
+      <path d="M15 13h25l9 9v29H15V13Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Background -->
+  <rect width="64" height="64" fill="#FFFFFF"/>
+  <rect x="2" y="2" width="60" height="60" rx="12" fill="#0A0A0A" stroke="#D4AF37" stroke-width="2"/>
+
+  <g>
+    <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;0.02;0.9;0.95;1" dur="6s" repeatCount="indefinite"/>
+
+    <!-- Scanning glow band -->
+    <g clip-path="url(#docClip)">
+      <rect x="10" y="13" width="9" height="38" fill="url(#scan)" opacity="0">
+        <animate attributeName="x" values="8;8;50;50" keyTimes="0;0.1;0.6;1" dur="6s" repeatCount="indefinite"/>
+        <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;0.1;0.55;0.62;1" dur="6s" repeatCount="indefinite"/>
+      </rect>
+    </g>
+
+    <!-- Article document outline -->
+    <path
+      d="M15 13h25l9 9v29H15V13Z"
+      fill="none"
+      stroke="#D4AF37"
+      stroke-width="2.5"
+      stroke-linejoin="round"
+      stroke-linecap="round"
+      stroke-dasharray="140"
+      stroke-dashoffset="140"
+    >
+      <animate attributeName="stroke-dashoffset" values="140;0;0" keyTimes="0;0.12;1" dur="6s" repeatCount="indefinite"/>
+    </path>
+
+    <!-- Folded corner -->
+    <path
+      d="M40 13v9h9"
+      fill="none"
+      stroke="#D4AF37"
+      stroke-width="2.5"
+      stroke-linejoin="round"
+      stroke-linecap="round"
+      stroke-dasharray="20"
+      stroke-dashoffset="20"
+    >
+      <animate attributeName="stroke-dashoffset" values="20;20;0;0" keyTimes="0;0.08;0.15;1" dur="6s" repeatCount="indefinite"/>
+    </path>
+
+    <!-- Line 1 -->
+    <circle cx="22" cy="29" r="0" fill="#D4AF37">
+      <animate attributeName="r" values="0;0;2.6;2;2" keyTimes="0;0.1;0.13;0.16;1" dur="6s" repeatCount="indefinite"/>
+    </circle>
+    <line x1="28" y1="29" x2="28" y2="29" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="round" opacity="0">
+      <animate attributeName="x2" values="28;28;41;41" keyTimes="0;0.12;0.24;1" dur="6s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.12;0.121;1" dur="6s" repeatCount="indefinite"/>
+    </line>
+
+    <!-- Line 2 -->
+    <circle cx="22" cy="37" r="0" fill="#D4AF37">
+      <animate attributeName="r" values="0;0.25;2.6;2;2" keyTimes="0;0.25;0.28;0.31;1" dur="6s" repeatCount="indefinite"/>
+    </circle>
+    <line x1="28" y1="37" x2="28" y2="37" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="round" opacity="0">
+      <animate attributeName="x2" values="28;28;41;41" keyTimes="0;0.27;0.39;1" dur="6s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.27;0.271;1" dur="6s" repeatCount="indefinite"/>
+    </line>
+
+    <!-- Line 3 -->
+    <circle cx="22" cy="45" r="0" fill="#D4AF37">
+      <animate attributeName="r" values="0;0.4;2.6;2;2" keyTimes="0;0.4;0.43;0.46;1" dur="6s" repeatCount="indefinite"/>
+    </circle>
+    <line x1="28" y1="45" x2="28" y2="45" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="round" opacity="0">
+      <animate attributeName="x2" values="28;28;37;37" keyTimes="0;0.42;0.51;1" dur="6s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.42;0.421;1" dur="6s" repeatCount="indefinite"/>
+    </line>
+
+    <!-- Typing cursor -->
+    <g>
+      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.1;0.12;0.52;0.57;1" dur="6s" repeatCount="indefinite"/>
+      <rect x="27" y="26" width="1.6" height="6" rx="0.6" fill="#F3D77A">
+        <animate attributeName="x" values="27;27;41.5;27;41.5;27;37.5;37.5;37.5" keyTimes="0;0.12;0.24;0.27;0.39;0.42;0.51;0.53;1" dur="6s" repeatCount="indefinite"/>
+        <animate attributeName="y" values="26;26;26;34;34;42;42;42;42" keyTimes="0;0.12;0.24;0.27;0.39;0.42;0.51;0.53;1" dur="6s" repeatCount="indefinite"/>
+        <animate attributeName="opacity" values="1;0.15;1" dur="0.5s" repeatCount="indefinite"/>
+      </rect>
+    </g>
+
+    <!-- Circuit trace 1 -->
+    <path
+      d="M49 31h5v-4"
+      fill="none"
+      stroke="#D4AF37"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      stroke-dasharray="10"
+      stroke-dashoffset="10"
+    >
+      <animate attributeName="stroke-dashoffset" values="10;10;0;0" keyTimes="0;0.54;0.62;1" dur="6s" repeatCount="indefinite"/>
+    </path>
+    <circle cx="54" cy="25" r="0" fill="#D4AF37">
+      <animate attributeName="r" values="0;0;3;2;2.6;2;2" keyTimes="0;0.6;0.64;0.68;0.76;0.8;1" dur="6s" repeatCount="indefinite"/>
+    </circle>
+
+    <!-- Circuit trace 2 -->
+    <path
+      d="M49 38h6"
+      fill="none"
+      stroke="#D4AF37"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-dasharray="7"
+      stroke-dashoffset="7"
+    >
+      <animate attributeName="stroke-dashoffset" values="7;7;0;0" keyTimes="0;0.58;0.65;1" dur="6s" repeatCount="indefinite"/>
+    </path>
+    <circle cx="57" cy="38" r="0" fill="#D4AF37">
+      <animate attributeName="r" values="0;0;3;2;2.6;2;2" keyTimes="0;0.64;0.68;0.72;0.8;0.84;1" dur="6s" repeatCount="indefinite"/>
+    </circle>
+  </g>
+</svg>

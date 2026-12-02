@@ -3,6 +3,7 @@ import { ArrowLeft, Loader2, Moon, PanelLeft, Sun, TriangleAlert } from 'lucide-
 import InputPanel from './components/InputPanel'
 import DiagramCard from './components/DiagramCard'
 import HistorySidebar from './components/HistorySidebar'
+import { STYLES } from './diagram/theme'
 import { deleteProject, drawDiagram, getProject, getStatus, listProjects, planDiagrams, renameProject } from './lib/api'
 
 const CONCURRENCY = 3
@@ -16,6 +17,15 @@ function readTheme() {
   }
 }
 
+function readStyle() {
+  try {
+    const saved = localStorage.getItem('diagram-studio-style')
+    return STYLES.some((s) => s.id === saved) ? saved : 'editorial'
+  } catch {
+    return 'editorial'
+  }
+}
+
 function setLocation(id) {
   const next = id ? `${HASH_PREFIX}${id}` : location.pathname + location.search
   history.replaceState(null, '', next)
@@ -25,6 +35,7 @@ export default function App() {
   const [status, setStatus] = useState(null)
   const [statusError, setStatusError] = useState('')
   const [theme, setTheme] = useState(readTheme)
+  const [style, setStyle] = useState(readStyle)
   const [phase, setPhase] = useState('input') // input | planning | loading | results
   const [error, setError] = useState('')
   const [plan, setPlan] = useState(null)
@@ -43,6 +54,14 @@ export default function App() {
       // storage unavailable; the theme just will not persist
     }
   }, [theme])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('diagram-studio-style', style)
+    } catch {
+      // storage unavailable; the style just will not persist
+    }
+  }, [style])
 
   const refreshHistory = useCallback(async (query = queryRef.current) => {
     queryRef.current = query
@@ -196,6 +215,16 @@ export default function App() {
           <span className="kicker hidden sm:inline">Documents → diagrams</span>
         </div>
         <div className="flex items-center gap-2">
+          <label className="flex items-center gap-2">
+            <span className="kicker hidden sm:inline">Style</span>
+            <select className="field" style={{ width: 'auto', padding: '6px 10px', fontSize: 13 }} value={style} onChange={(e) => setStyle(e.target.value)} aria-label="Diagram style">
+              {STYLES.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
           {phase === 'results' && (
             <button type="button" className="btn" onClick={reset}>
               <ArrowLeft size={14} /> New document
@@ -304,7 +333,7 @@ export default function App() {
               ) : (
                 <div className="flex flex-col gap-6">
                   {plan.diagrams.map((item) => (
-                    <DiagramCard key={`${plan.id}-${item.id}`} item={item} state={draws[item.id]} themeId={theme} onRedraw={redraw} />
+                    <DiagramCard key={`${plan.id}-${item.id}`} item={item} state={draws[item.id]} styleId={style} mode={theme} onRedraw={redraw} />
                   ))}
                 </div>
               )}

@@ -1,0 +1,57 @@
+{
+  "title": "How a Four-Stroke Petrol Engine Works",
+  "tagline": "Intake, compression, power, exhaust: four piston strokes that turn burning fuel into rotation.",
+  "overview": "A petrol engine is a **heat engine in a box**. Inside each cylinder a piston slides up and down. A **connecting rod** links the piston to the **crankshaft**, which turns that straight-line push into rotation.\n\nOne full working cycle takes **four strokes**, which is **two turns of the crankshaft**. Two valves at the top let air and fuel in and exhaust out, and a **spark plug** lights the fuel at exactly the right moment.",
+  "cycleSeconds": 16,
+  "camera": { "position": [0, 8.5, 15], "target": [0, 3.4, 0] },
+  "parts": [
+    { "id": "crankcase", "name": "Crankcase", "description": "The housing at the bottom that holds the crankshaft.", "shape": "box", "size": [3.2, 1.9, 1.6], "position": [0, 1.0, 0], "color": "#8794a3", "opacity": 0.28, "appear": 0, "pop": "unfold" },
+    { "id": "liner", "name": "Cylinder", "description": "The smooth tube the piston slides in. Fuel burns in the space above the piston.", "shape": "tube", "axis": "y", "size": [1.8, 2.9, 1.8], "position": [0, 3.45, 0], "color": "#9fb9d1", "opacity": 0.3, "appear": 0, "pop": "unfold" },
+    { "id": "head", "name": "Cylinder head", "description": "The lid of the cylinder. It carries the valves and the spark plug.", "shape": "box", "size": [2.7, 1.2, 2.0], "position": [0, 5.5, 0], "color": "#6d7f94", "opacity": 0.5, "appear": 0, "pop": "unfold" },
+    { "id": "intakePipe", "name": "Intake port", "description": "Where the fresh air and fuel mixture arrives.", "shape": "tube", "axis": "x", "size": [0.9, 3.0, 0.9], "position": [-2.05, 6.6, 0], "color": "#7ec8ff", "opacity": 0.35, "appear": 0 },
+    { "id": "exhaustPipe", "name": "Exhaust port", "description": "Where burnt gas leaves the engine.", "shape": "tube", "axis": "x", "size": [0.9, 3.0, 0.9], "position": [2.05, 6.6, 0], "color": "#b0aaa4", "opacity": 0.35, "appear": 0 },
+    { "id": "piston", "name": "Piston", "description": "Slides up and down. Gas pressure pushes it down, and it squeezes the gas on the way back up.", "shape": "cylinder", "axis": "y", "size": [1.7, 0.6, 1.7], "position": [0, 3.4, 0], "color": "#e2553d", "appear": 0,
+      "motions": [{ "kind": "slide", "axis": "y", "amp": 0.8, "rate": 2 }] },
+    { "id": "wristPin", "name": "Piston pin", "description": "Joins the piston to the connecting rod.", "shape": "cylinder", "axis": "z", "size": [0.25, 1.0, 0.25], "parent": "piston", "position": [0, 0, 0], "color": "#3b3b3b", "appear": 0 },
+    { "id": "pistonTop", "name": "Piston top marker", "shape": "sphere", "size": [0.1, 0.1, 0.1], "parent": "piston", "position": [0, 0.3, 0], "invisible": true, "appear": 0 },
+    { "id": "headBottom", "name": "Chamber roof marker", "shape": "sphere", "size": [0.1, 0.1, 0.1], "position": [0, 4.9, 0], "invisible": true, "appear": 0 },
+    { "id": "crank", "name": "Crankshaft", "description": "Turns the up-and-down push of the piston into rotation.", "shape": "cylinder", "axis": "z", "size": [1.9, 0.3, 1.9], "position": [0, 1.0, -0.35], "color": "#f2b134", "appear": 0,
+      "motions": [{ "kind": "spin", "axis": "z", "rate": 2 }] },
+    { "id": "crankPin", "name": "Crank pin", "description": "The off-centre pin the rod hangs on. It travels in a circle.", "shape": "cylinder", "axis": "z", "size": [0.32, 0.7, 0.32], "parent": "crank", "position": [0, 0.8, 0.35], "color": "#c98a14", "appear": 0 },
+    { "id": "rod", "name": "Connecting rod", "description": "Links the piston to the crank pin.", "shape": "box", "size": [0.2, 1, 0.16], "link": { "from": "wristPin", "to": "crankPin" }, "color": "#c9ccd1", "appear": 0 },
+    { "id": "gas", "name": "Fuel-air mixture", "description": "The gas trapped between the piston and the cylinder head.", "shape": "cylinder", "size": [1.6, 1, 1.6], "link": { "from": "pistonTop", "to": "headBottom" }, "color": "#7ec8ff", "opacity": 0.45, "appear": 1 },
+    { "id": "intakeValve", "name": "Intake valve", "description": "Opens to let the fuel-air mixture in.", "shape": "cylinder", "axis": "y", "size": [0.14, 1.3, 0.14], "position": [-0.5, 5.5, 0], "color": "#4d6b8a", "appear": 0,
+      "motions": [{ "kind": "slide", "axis": "y", "amp": -0.4, "window": [0, 0.25] }] },
+    { "id": "intakeDisc", "name": "Intake valve head", "shape": "cylinder", "axis": "y", "size": [0.7, 0.08, 0.7], "parent": "intakeValve", "position": [0, -0.62, 0], "color": "#4d6b8a", "appear": 0 },
+    { "id": "exhaustValve", "name": "Exhaust valve", "description": "Opens to let burnt gas out.", "shape": "cylinder", "axis": "y", "size": [0.14, 1.3, 0.14], "position": [0.5, 5.5, 0], "color": "#8a5a4d", "appear": 0,
+      "motions": [{ "kind": "slide", "axis": "y", "amp": -0.4, "window": [0.75, 1.0] }] },
+    { "id": "exhaustDisc", "name": "Exhaust valve head", "shape": "cylinder", "axis": "y", "size": [0.7, 0.08, 0.7], "parent": "exhaustValve", "position": [0, -0.62, 0], "color": "#8a5a4d", "appear": 0 },
+    { "id": "plug", "name": "Spark plug", "description": "Makes a spark that lights the compressed fuel.", "shape": "cylinder", "axis": "y", "size": [0.35, 1.3, 0.35], "position": [0, 6.5, 0], "color": "#e8e4dc", "appear": 0 },
+    { "id": "electrode", "name": "Electrode", "shape": "cylinder", "axis": "y", "size": [0.1, 0.9, 0.1], "position": [0, 5.35, 0], "color": "#444444", "appear": 0 },
+    { "id": "spark", "name": "Spark", "description": "The ignition spark, a split second before the power stroke.", "shape": "sphere", "size": [0.9, 0.9, 0.9], "position": [0, 4.8, 0], "color": "#fff0a0", "emissive": 1, "appear": 0,
+      "motions": [{ "kind": "flash", "window": [0.47, 0.56] }] }
+  ],
+  "flows": [
+    { "id": "intakeFlow", "path": [[-3.5, 6.6, 0], [-0.5, 6.6, 0], [-0.5, 5.5, 0], [-0.5, 3.8, 0]], "color": "#4fb4ff", "count": 10, "rate": 5, "size": 0.13, "steps": [1, 5], "window": [0, 0.25] },
+    { "id": "exhaustFlow", "path": [[0.5, 3.2, 0], [0.5, 5.5, 0], [0.5, 6.6, 0], [3.5, 6.6, 0]], "color": "#8d8d8d", "count": 10, "rate": 5, "size": 0.13, "steps": [4, 5], "window": [0.75, 1.0] }
+  ],
+  "steps": [
+    { "title": "Meet the parts", "text": "A **piston** sits inside a **cylinder**. A **connecting rod** links it to the **crankshaft**. At the top, an **intake valve**, an **exhaust valve** and a **spark plug** control what happens inside. Nothing moves yet, so look around first.",
+      "focus": ["piston", "liner", "intakeValve", "exhaustValve", "plug", "crank"], "at": 0 },
+    { "title": "Stroke 1: Intake", "text": "The piston moves **down** and the **intake valve opens**. The falling piston sucks a mixture of **air and fuel** into the cylinder, like pulling back the plunger of a syringe.",
+      "focus": ["intakeValve", "piston", "gas"], "play": [0, 0.25], "states": { "gas": { "color": "#7ec8ff", "opacity": 0.4 } } },
+    { "title": "Stroke 2: Compression", "text": "Both valves are **closed** and the piston moves **up**, squeezing the mixture into a much smaller space. Squeezing it makes it hot and ready to burn. Just before the top, the **spark plug fires**.",
+      "focus": ["piston", "gas", "plug"], "play": [0.25, 0.5], "states": { "gas": { "color": "#3f8cff", "opacity": 0.72 } } },
+    { "title": "Stroke 3: Power", "text": "The spark lights the mixture. It **burns and expands violently**, shoving the piston **down** with great force. This is the only stroke that makes power. The crankshaft turns because of it.",
+      "focus": ["spark", "gas", "piston"], "play": [0.5, 0.75], "states": { "gas": { "color": "#ff8a3d", "opacity": 0.85, "emissive": 0.8 } } },
+    { "title": "Stroke 4: Exhaust", "text": "The **exhaust valve opens** and the piston moves **up** again, pushing the burnt gas out. Then the cycle starts over with a new intake stroke.",
+      "focus": ["exhaustValve", "piston"], "play": [0.75, 1.0], "states": { "gas": { "color": "#9a9a9a", "opacity": 0.35, "emissive": 0 } } },
+    { "title": "The full cycle", "text": "Put together, the four strokes repeat **thousands of times a minute**. The three strokes that do not make power are carried along by the **momentum** of the spinning crankshaft.",
+      "focus": ["crank", "rod"], "play": [0, 1], "states": { "gas": { "color": "#7ec8ff", "opacity": 0.45, "emissive": 0 } } }
+  ],
+  "takeaways": [
+    "Four strokes, two crankshaft turns: intake, compression, power, exhaust.",
+    "Only the power stroke makes energy; the other three use the crankshaft's momentum.",
+    "Valves and the spark are timed to the piston's position."
+  ]
+}

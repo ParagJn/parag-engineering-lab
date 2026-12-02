@@ -52,14 +52,17 @@ function stripAnimation(root) {
 }
 
 async function serialize(svg, { animated = false } = {}) {
+  const embed = svg.getAttribute('data-embed-fonts') !== 'false'
   const clone = svg.cloneNode(true)
+  clone.removeAttribute('data-embed-fonts')
   clone.removeAttribute('style')
   clone.removeAttribute('role')
   clone.removeAttribute('data-diagram')
   if (!animated) stripAnimation(clone)
   clone.querySelectorAll('[data-anim]').forEach((el) => el.removeAttribute('data-anim'))
   clone.querySelectorAll('[data-anim-only]').forEach((el) => el.removeAttribute('data-anim-only'))
-  const fontCss = await embeddedFontCss()
+  // draw.io and Visio styles use system fonts (Helvetica / Segoe UI), so there is nothing to embed.
+  const fontCss = embed ? await embeddedFontCss() : ''
   if (fontCss) {
     const style = document.createElementNS('http://www.w3.org/2000/svg', 'style')
     style.textContent = fontCss
