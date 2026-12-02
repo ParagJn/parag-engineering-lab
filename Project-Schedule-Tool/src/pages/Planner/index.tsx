@@ -1157,7 +1157,8 @@ export function Planner() {
           );
         },
         cellStyle: (params: any) => {
-          const hasManual = !!params.data?.manualStartDate;
+          // A manual date only takes effect on tasks without a dependency
+          const hasManual = !!params.data?.manualStartDate && !String(params.data?.dependency || '').trim();
           const hasShift = !!params.data?.startDateShiftReason;
           return {
             textAlign: 'center',

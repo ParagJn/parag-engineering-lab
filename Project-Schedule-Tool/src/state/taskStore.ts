@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { Task } from '../models/Task';
 import type { Week } from '../models/Week';
 import type { HolidayEntry } from '../models/Holiday';
-import { calculateSchedule } from '../engines/SchedulingEngine';
+import { calculateSchedule, remapDependencies } from '../engines/SchedulingEngine';
 import { useProjectStore } from './projectStore';
 
 export interface HolidayInfo {
@@ -154,12 +154,13 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       ...currentTasks.slice(targetIndex)
     ];
 
-    // Re-adjust all indexes
-    updatedTasks.forEach((t, i) => {
+    // Re-adjust all indexes and make dependencies follow the tasks they referred to
+    const remapped = remapDependencies(currentTasks, updatedTasks);
+    remapped.forEach((t, i) => {
       t.index = i + 1;
     });
 
-    set({ tasks: updatedTasks });
+    set({ tasks: remapped });
     get().recalculate();
   },
 
@@ -190,17 +191,19 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       ...currentTasks.slice(targetIndex + 1)
     ];
 
-    // Re-adjust all indexes
-    updatedTasks.forEach((t, i) => {
+    // Re-adjust all indexes and make dependencies follow the tasks they referred to
+    const remapped = remapDependencies(currentTasks, updatedTasks);
+    remapped.forEach((t, i) => {
       t.index = i + 1;
     });
 
-    set({ tasks: updatedTasks });
+    set({ tasks: remapped });
     get().recalculate();
   },
 
   deleteTask: (id) => {
-    const updatedTasks = get().tasks.filter((t) => t.id !== id);
+    const currentTasks = get().tasks;
+    const updatedTasks = remapDependencies(currentTasks, currentTasks.filter((t) => t.id !== id));
     // Re-adjust indexes
     updatedTasks.forEach((t, i) => {
       t.index = i + 1;
