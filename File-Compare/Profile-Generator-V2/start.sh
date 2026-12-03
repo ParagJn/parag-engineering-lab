@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-VENV_PATH="/Users/paragjain/dev-works/myenv"
+VENV_PATH="/Users/paragjain/my-built-applications/.venv"
 
 if [[ ! -d "$VENV_PATH" ]]; then
   echo "Virtual environment not found at $VENV_PATH"

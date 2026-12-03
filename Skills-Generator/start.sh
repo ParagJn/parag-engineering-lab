@@ -21,7 +21,7 @@ CYAN='\033[0;36m'
 NC='\033[0m' # No Color
 
 # Configuration
-VENV_PATH="/Users/paragjain/dev-works/myenv"
+VENV_PATH="/Users/paragjain/my-built-applications/.venv"
 BACKEND_HOST="127.0.0.1"
 BACKEND_PORT=8000
 FRONTEND_PORT=5173

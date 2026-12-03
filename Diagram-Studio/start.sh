@@ -8,7 +8,7 @@
 # - Starts the frontend (Vite) on port 5250
 # Ctrl+C stops both and releases the ports.
 
-VENV_PATH="/Users/paragjain/dev-works/myenv"
+VENV_PATH="/Users/paragjain/my-built-applications/.venv"
 BACKEND_PORT=8070
 FRONTEND_PORT=5250
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

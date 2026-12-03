@@ -1,6 +1,6 @@
-fastapi==0.111.0
-uvicorn==0.30.1
-pydantic==2.7.4
+fastapi>=0.117.1
+uvicorn>=0.37.0
+pydantic>=2.11.9,<2.12
 google-generativeai==0.7.2
-anthropic==0.28.0
-python-dotenv==1.0.1
+anthropic>=0.47.2
+python-dotenv>=1.1.1,<1.2

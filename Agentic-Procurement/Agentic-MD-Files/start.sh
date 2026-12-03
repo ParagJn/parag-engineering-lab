@@ -16,7 +16,7 @@ mkdir -p "$WORKSPACE_DIR/data/workflows"
 
 # Activate Virtual Environment
 echo "[1/5] Activating Python virtual environment..."
-source /Users/paragjain/dev-works/myenv/bin/activate
+source /Users/paragjain/my-built-applications/.venv/bin/activate
 
 # Install requirements
 echo "[2/5] Verifying backend python dependencies..."
