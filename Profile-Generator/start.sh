@@ -4,7 +4,7 @@
 # Usage:  bash start.sh
 # ─────────────────────────────────────────────────────────
 
-VENV="/Users/paragjain/dev-works/myenv"
+VENV="/Users/paragjain/my-built-applications/.venv"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Check .env exists

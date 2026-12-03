@@ -25,7 +25,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND_DIR="$SCRIPT_DIR/backend"
 FRONTEND_DIR="$SCRIPT_DIR/frontend"
 SESSIONS_DIR="$SCRIPT_DIR/sessions"
-VENV_PATH="/Users/paragjain/dev-works/myenv"
+VENV_PATH="/Users/paragjain/my-built-applications/.venv"
 
 echo ""
 echo -e "${BOLD}╔══════════════════════════════════════════╗${NC}"

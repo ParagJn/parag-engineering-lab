@@ -99,7 +99,7 @@ if [ ! -d "backend" ]; then
 fi
 
 # Set the virtual environment path
-VENV_PATH="/Users/paragjain/dev-works/myenv"
+VENV_PATH="/Users/paragjain/my-built-applications/.venv"
 
 # Check if virtual environment exists
 if [ ! -d "$VENV_PATH" ]; then

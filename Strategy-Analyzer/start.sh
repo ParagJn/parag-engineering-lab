@@ -2,7 +2,7 @@
 set -e
 
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
-PYTHON_ENV="/Users/paragjain/dev-works/myenv"
+PYTHON_ENV="/Users/paragjain/my-built-applications/.venv"
 
 echo "Starting Strategy Analyzer backend on http://localhost:8050"
 cd "$ROOT_DIR/backend"

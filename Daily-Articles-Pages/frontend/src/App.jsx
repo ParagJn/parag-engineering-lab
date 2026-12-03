@@ -158,7 +158,24 @@ function App() {
   const [linkedinTitle, setLinkedinTitle] = useState('Morning Edition')
   const [copiedIndex, setCopiedIndex] = useState(null)
   const [provider, setProvider] = useState(() => localStorage.getItem('modelProvider') || 'ibm_ica')
+  const [downloadMenuOpen, setDownloadMenuOpen] = useState(false)
   const iframeRef = useRef(null)
+  const downloadMenuRef = useRef(null)
+
+  // Close the Download menu on outside click / Escape
+  useEffect(() => {
+    if (!downloadMenuOpen) return
+    const onDown = (e) => {
+      if (downloadMenuRef.current && !downloadMenuRef.current.contains(e.target)) setDownloadMenuOpen(false)
+    }
+    const onKey = (e) => { if (e.key === 'Escape') setDownloadMenuOpen(false) }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [downloadMenuOpen])
 
   useEffect(() => {
     try {
@@ -760,69 +777,107 @@ function App() {
           {magazineHtml && (
             <div>
               {/* Action Bar */}
-              <div className="flex items-center gap-3 mb-5">
-                <button
-                  onClick={openInNewTab}
-                  className="flex items-center gap-2 bg-white border border-stone-200 hover:border-stone-300 text-stone-600 hover:text-stone-800 font-medium px-5 py-2.5 rounded-xl transition-all text-sm shadow-sm"
-                >
-                  {Icons.externalLink}
-                  Full Screen
-                </button>
-                <button
-                  onClick={downloadHtml}
-                  className="flex items-center gap-2 bg-white border border-stone-200 hover:border-stone-300 text-stone-600 hover:text-stone-800 font-medium px-5 py-2.5 rounded-xl transition-all text-sm shadow-sm"
-                >
-                  {Icons.download}
-                  HTML
-                </button>
-                {currentArchiveEntry && (
-                  <>
-                    <button
-                      onClick={downloadPdf}
-                      disabled={pdfDownloading}
-                      className="flex items-center gap-2 bg-white border border-stone-200 hover:border-stone-300 text-stone-600 hover:text-stone-800 font-medium px-5 py-2.5 rounded-xl transition-all text-sm shadow-sm disabled:opacity-50"
-                    >
-                      {pdfDownloading ? (
-                        <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
-                      ) : Icons.pdf}
-                      PDF
-                    </button>
-                    <button
-                      onClick={() => { setEmailModalOpen(true); setEmailStatus(null) }}
-                      className="flex items-center gap-2 bg-white border border-indigo-200 hover:border-indigo-300 text-indigo-600 hover:text-indigo-700 font-medium px-5 py-2.5 rounded-xl transition-all text-sm shadow-sm"
-                    >
-                      {Icons.mail}
-                      Email
-                    </button>
-                    <button
-                      onClick={openLinkedinModal}
-                      className="flex items-center gap-2 bg-white border border-sky-200 hover:border-sky-300 text-sky-600 hover:text-sky-700 font-medium px-5 py-2.5 rounded-xl transition-all text-sm shadow-sm"
-                    >
-                      {Icons.linkedin}
-                      LinkedIn Post
-                    </button>
-                    <div className="w-px h-6 bg-stone-200" />
-                    <button
-                      onClick={handleRegenerateCurrent}
-                      disabled={loading}
-                      className="flex items-center gap-2 bg-white border border-stone-200 hover:border-stone-300 text-stone-600 hover:text-stone-800 font-medium px-5 py-2.5 rounded-xl transition-all text-sm shadow-sm disabled:opacity-50"
-                    >
-                      {Icons.refreshLg}
-                      Regenerate
-                    </button>
-                    <button
-                      onClick={handleDeleteCurrent}
-                      className="flex items-center gap-2 bg-white border border-red-200 hover:border-red-300 text-red-500 hover:text-red-600 font-medium px-5 py-2.5 rounded-xl transition-all text-sm shadow-sm"
-                    >
-                      {Icons.trashLg}
-                      Delete
-                    </button>
-                  </>
-                )}
-                <div className="ml-auto flex items-center gap-2 text-stone-400 text-xs">
-                  <span className="text-emerald-500">●</span>
-                  Magazine ready
-                </div>
+              <div className="flex flex-wrap items-center gap-2 mb-5">
+                {(() => {
+                  const pill = 'inline-flex items-center gap-2 whitespace-nowrap bg-white border font-medium px-3.5 sm:px-4 py-2 rounded-full transition-all text-sm shadow-sm disabled:opacity-50'
+                  const neutral = `${pill} border-stone-200 hover:border-stone-300 text-stone-600 hover:text-stone-800`
+                  const iconBtn = 'inline-flex items-center justify-center w-9 h-9 bg-white border rounded-full transition-all shadow-sm disabled:opacity-50'
+                  return (
+                    <>
+                      <button onClick={openInNewTab} className={neutral} title="Full Screen">
+                        {Icons.externalLink}
+                        <span className="hidden sm:inline">Full Screen</span>
+                      </button>
+
+                      {/* Download (HTML + PDF) */}
+                      <div className="relative" ref={downloadMenuRef}>
+                        <button
+                          onClick={() => setDownloadMenuOpen(o => !o)}
+                          disabled={pdfDownloading}
+                          className={neutral}
+                          aria-haspopup="menu"
+                          aria-expanded={downloadMenuOpen}
+                          title="Download"
+                        >
+                          {pdfDownloading ? (
+                            <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
+                          ) : Icons.download}
+                          <span className="hidden sm:inline">Download</span>
+                          {Icons.chevronDown}
+                        </button>
+                        {downloadMenuOpen && (
+                          <div role="menu" className="absolute left-0 top-full mt-2 z-20 min-w-[160px] bg-white border border-stone-200 rounded-2xl shadow-lg p-1.5">
+                            <button
+                              role="menuitem"
+                              onClick={() => { setDownloadMenuOpen(false); downloadHtml() }}
+                              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-stone-600 hover:bg-stone-50 hover:text-stone-800 text-left"
+                            >
+                              {Icons.download} HTML
+                            </button>
+                            {currentArchiveEntry && (
+                              <button
+                                role="menuitem"
+                                onClick={() => { setDownloadMenuOpen(false); downloadPdf() }}
+                                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-stone-600 hover:bg-stone-50 hover:text-stone-800 text-left"
+                              >
+                                {Icons.pdf} PDF
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {currentArchiveEntry && (
+                        <>
+                          <button
+                            onClick={() => { setEmailModalOpen(true); setEmailStatus(null) }}
+                            className={`${pill} border-indigo-200 hover:border-indigo-300 text-indigo-600 hover:text-indigo-700`}
+                            title="Email"
+                          >
+                            {Icons.mail}
+                            <span className="hidden sm:inline">Email</span>
+                          </button>
+                          <button
+                            onClick={openLinkedinModal}
+                            className={`${pill} border-sky-200 hover:border-sky-300 text-sky-600 hover:text-sky-700`}
+                            title="LinkedIn Post"
+                          >
+                            {Icons.linkedin}
+                            <span className="hidden sm:inline">LinkedIn</span>
+                          </button>
+                        </>
+                      )}
+
+                      <div className="ml-auto flex items-center gap-2">
+                        <div className="hidden md:flex items-center gap-1.5 text-stone-400 text-xs mr-1 whitespace-nowrap">
+                          <span className="text-emerald-500">●</span>
+                          Magazine ready
+                        </div>
+                        {currentArchiveEntry && (
+                          <>
+                            <button
+                              onClick={handleRegenerateCurrent}
+                              disabled={loading}
+                              className={`${iconBtn} border-stone-200 hover:border-stone-300 text-stone-500 hover:text-stone-800`}
+                              title="Regenerate"
+                              aria-label="Regenerate"
+                            >
+                              {Icons.refreshLg}
+                            </button>
+                            <button
+                              onClick={handleDeleteCurrent}
+                              className={`${iconBtn} border-red-200 hover:border-red-300 text-red-500 hover:text-red-600`}
+                              title="Delete"
+                              aria-label="Delete"
+                            >
+                              {Icons.trashLg}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </>
+                  )
+                })()}
               </div>
 
               {/* Iframe Preview */}

@@ -684,7 +684,7 @@ def _render_spread(story: dict, index: int) -> str:
 
     todo = [t for t in (story.get("what_to_do") or []) if str(t).strip()]
     todo_html = (
-        '<div class="aux-block todo"><h3 class="aux-label">What to do now</h3><ol>'
+        '<div class="aux-block todo"><h3 class="aux-label">Practical takeaways</h3><ol>'
         + "".join(f"<li>{_esc(t)}</li>" for t in todo)
         + "</ol></div>"
         if todo else ""
