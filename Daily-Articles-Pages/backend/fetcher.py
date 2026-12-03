@@ -29,7 +29,7 @@ async def fetch_rss_stories(feed_url: str, limit: int = 30) -> list[dict]:
 
 
 async def enrich_stories_with_gemini(
-    stories: list[dict], source_name: str, provider: str = "ibm_ica"
+    stories: list[dict], source_name: str, provider: str = "ibm_ica", hot: bool = False
 ) -> list[dict]:
     """Use Gemini (via IBM ICA or SAP AI Core) to search for additional context on each story."""
     settings = get_settings()
@@ -39,9 +39,19 @@ async def enrich_stories_with_gemini(
         return stories
 
     titles = "\n".join([f"- {s['title']}" for s in stories])
+    if hot:
+        focus = (
+            "identify the top 10 pieces most likely to start an argument among senior AI and enterprise-tech "
+            "professionals: bold claims, hype being challenged, industry fights, bubble/finance questions, "
+            "labor, policy and trust disputes. Prefer pieces with a clear position over neutral announcements."
+        )
+    else:
+        focus = (
+            "identify the top 10 stories most relevant to: AI tools, creative software, dev tools, "
+            "privacy/security, weird science, and actionable technology news."
+        )
     prompt = f"""You are a tech news researcher. Given these headlines from {source_name}, 
-identify the top 10 stories most relevant to: AI tools, creative software, dev tools, 
-privacy/security, weird science, and actionable technology news.
+{focus}
 
 For each selected story, provide:
 1. A 2-3 sentence summary of WHY this story matters

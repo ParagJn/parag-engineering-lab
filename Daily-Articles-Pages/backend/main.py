@@ -15,7 +15,7 @@ from pydantic import BaseModel
 load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"))
 
 from config import get_settings
-from sources import get_all_sources, get_source
+from sources import get_all_sources, get_source, edition_mode
 from fetcher import fetch_rss_stories, enrich_stories_with_gemini
 from research import research_stories
 from curator import curate_magazine
@@ -78,6 +78,7 @@ async def generate_magazine(req: GenerateRequest):
             for story in result:
                 story["_source_name"] = src["name"]
                 story["_source_id"] = sid
+                story["_source_kind"] = src.get("kind", "news")
             all_stories.extend(result)
 
         if not all_stories:
@@ -87,22 +88,25 @@ async def generate_magazine(req: GenerateRequest):
         source_names = [src["name"] for _, src in resolved_sources]
         combined_source = " + ".join(source_names)
 
+        # Hot Takes mode is on only when every selected source is from that group
+        mode = edition_mode(req.source_ids)
+
         # Step 2: Enrich with Gemini (search & categorize)
-        enriched = await enrich_stories_with_gemini(all_stories, combined_source, req.provider)
+        enriched = await enrich_stories_with_gemini(all_stories, combined_source, req.provider, hot=(mode == "hot"))
 
         # Step 3: Research — read the original articles + find corroborating coverage
         research_stats = await research_stories(enriched, req.source_ids)
 
         # Step 4: Curate with Claude (writes, reviews, revises)
         edition_date = datetime.now().strftime("%A, %B %d, %Y")
-        magazine_data = await curate_magazine(enriched, combined_source, edition_date, req.provider)
+        magazine_data = await curate_magazine(enriched, combined_source, edition_date, req.provider, mode)
 
         # Step 5: Render HTML (canonical URL is known up front from the archive filename)
         now = datetime.now()
         safe_source = re.sub(r'[^a-zA-Z0-9]', '-', combined_source).strip('-')
         filename = f"{now.strftime('%Y-%m-%d_%H-%M-%S')}_{safe_source}.html"
         page_url = _published_url(filename, {"created_at": now.isoformat()})
-        html = generate_magazine_html(magazine_data, combined_source, page_url=page_url)
+        html = generate_magazine_html(magazine_data, combined_source, page_url=page_url, mode=mode)
 
         # Step 6: Save to Archive
         filepath = os.path.join(ARCHIVE_DIR, filename)
@@ -115,6 +119,7 @@ async def generate_magazine(req: GenerateRequest):
             "title": magazine_data.get("magazine_title", "Morning Edition"),
             "source": combined_source,
             "source_ids": req.source_ids,
+            "mode": mode,
             "date": now.strftime("%a, %b %d, %Y"),
             "time": now.strftime("%I:%M %p"),
             "story_count": len(magazine_data.get("stories", [])),
@@ -245,7 +250,7 @@ async def get_linkedin_posts(filename: str, provider: str = "ibm_ica"):
     try:
         posts = await generate_linkedin_posts(
             stories, provider, meta.get("title", "Morning Edition"), _published_url(safe_name, meta),
-            meta.get("date", ""),
+            meta.get("date", ""), meta.get("mode", "standard"),
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -255,7 +260,7 @@ async def get_linkedin_posts(filename: str, provider: str = "ibm_ica"):
 
 class LinkedInImageRequest(BaseModel):
     card: dict
-    style: str = "professional"  # professional | editorial | dark
+    style: str = "professional"  # professional | editorial | dark | hot
 
 
 @app.post("/api/linkedin-image/svg", response_class=Response)
@@ -267,7 +272,7 @@ async def linkedin_image_svg(req: LinkedInImageRequest):
 
 @app.post("/api/linkedin-image/png")
 async def linkedin_image_png(req: LinkedInImageRequest):
-    """Render the share card to a 2160x2700 PNG ready to upload to LinkedIn."""
+    """Render the share card to a 1200x1200 PNG (2in x 2in at 600 dpi) ready to upload to LinkedIn."""
     style = req.style if req.style in CARD_THEMES else "professional"
     try:
         png = await render_png(build_svg(req.card, style))
@@ -284,14 +289,15 @@ async def linkedin_image_png(req: LinkedInImageRequest):
 class LinkedInExportRequest(BaseModel):
     posts: list[dict]
     magazine_title: str
-    style: str = "professional"  # professional | editorial | dark
+    style: str = "professional"  # professional | editorial | dark | hot
 
 
 @app.post("/api/linkedin-posts/export-html", response_class=HTMLResponse)
 async def export_linkedin_html(req: LinkedInExportRequest):
     """Return a styled, self-contained HTML document of LinkedIn posts."""
     valid_styles = {"professional", "editorial", "dark"}
-    style = req.style if req.style in valid_styles else "professional"
+    style = "dark" if req.style == "hot" else req.style  # the red-black card style pairs with the dark document
+    style = style if style in valid_styles else "professional"
     html = render_linkedin_html(req.posts, req.magazine_title, style)
     safe_title = re.sub(r"[^a-zA-Z0-9]+", "-", req.magazine_title).strip("-").lower()
     filename = f"linkedin-posts-{safe_title}-{style}.html"
@@ -305,7 +311,8 @@ async def export_linkedin_html(req: LinkedInExportRequest):
 async def export_linkedin_pdf(req: LinkedInExportRequest):
     """Return a PDF of the LinkedIn posts in the chosen style."""
     valid_styles = {"professional", "editorial", "dark"}
-    style = req.style if req.style in valid_styles else "professional"
+    style = "dark" if req.style == "hot" else req.style  # the red-black card style pairs with the dark document
+    style = style if style in valid_styles else "professional"
     html = render_linkedin_html(req.posts, req.magazine_title, style)
     pdf_bytes = await generate_pdf(html)
     safe_title = re.sub(r"[^a-zA-Z0-9]+", "-", req.magazine_title).strip("-").lower()

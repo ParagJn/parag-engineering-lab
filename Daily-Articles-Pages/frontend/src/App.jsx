@@ -129,6 +129,12 @@ const sourceIcons = {
   mittech: '✦',
   venturebeat: '◇',
   darkread: '⛨',
+  garymarcus: '☢',
+  zitron: '✸',
+  pivotai: '↯',
+  pluralistic: '✊',
+  theregister: '☠',
+  hnbest: '▲',
 }
 
 /* ── App ── */
@@ -406,6 +412,7 @@ function App() {
       }
       const data = await resp.json()
       setLinkedinPosts(data.posts || [])
+      setLinkedinStyle((data.posts || [])[0]?.default_style || 'professional')
       setLinkedinTitle(data.magazine_title || 'Morning Edition')
     } catch (e) {
       setLinkedinError(e.message)
@@ -649,39 +656,67 @@ function App() {
               </span>
             </label>
 
-            {/* Source Pills */}
-            <div className="flex flex-wrap gap-2 mb-4">
-              {sources.map(s => {
+            {/* Source Pills — News */}
+            {(() => {
+              const toggle = (id, isSelected) => {
+                if (loading) return
+                setSelectedSources(prev =>
+                  isSelected ? prev.filter(x => x !== id) : prev.length >= 5 ? prev : [...prev, id]
+                )
+              }
+              const pill = (s, hot) => {
                 const isSelected = selectedSources.includes(s.id)
+                const on = hot
+                  ? 'bg-red-50 border-red-300 text-red-700 shadow-sm shadow-red-100'
+                  : 'bg-indigo-50 border-indigo-300 text-indigo-700 shadow-sm shadow-indigo-100'
                 return (
                   <button
                     key={s.id}
-                    onClick={() => {
-                      if (loading) return
-                      setSelectedSources(prev =>
-                        isSelected
-                          ? prev.filter(id => id !== s.id)
-                          : prev.length >= 5 ? prev : [...prev, s.id]
-                      )
-                    }}
+                    onClick={() => toggle(s.id, isSelected)}
                     disabled={loading}
+                    title={s.description}
                     className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium border transition-all duration-200 cursor-pointer disabled:opacity-50 ${
-                      isSelected
-                        ? 'bg-indigo-50 border-indigo-300 text-indigo-700 shadow-sm shadow-indigo-100'
-                        : 'bg-stone-50 border-stone-200 text-stone-500 hover:border-stone-300 hover:text-stone-700'
+                      isSelected ? on : 'bg-stone-50 border-stone-200 text-stone-500 hover:border-stone-300 hover:text-stone-700'
                     }`}
                   >
                     <span className={`text-base ${isSelected ? 'opacity-100' : 'opacity-50'}`}>
                       {sourceIcons[s.id] || '◆'}
                     </span>
                     {s.name}
-                    {isSelected && (
-                      <span className="text-indigo-400 ml-0.5">✓</span>
+                    {s.kind === 'opinion' && (
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">opinion</span>
                     )}
+                    {isSelected && <span className={hot ? 'text-red-400 ml-0.5' : 'text-indigo-400 ml-0.5'}>✓</span>}
                   </button>
                 )
-              })}
-            </div>
+              }
+              const news = sources.filter(s => (s.group || 'news') === 'news')
+              const hot = sources.filter(s => s.group === 'hot_takes')
+              const hasHot = selectedSources.some(id => sources.find(x => x.id === id)?.group === 'hot_takes')
+              return (
+                <>
+                  <div className="flex flex-wrap gap-2 mb-5">{news.map(s => pill(s, false))}</div>
+
+                  {hot.length > 0 && (
+                    <div className="mb-5 rounded-xl border border-red-100 bg-red-50/40 p-4">
+                      <div className="flex flex-wrap items-center gap-2 mb-3">
+                        <span className="text-xs font-bold text-red-600 uppercase tracking-widest">🔥 Hot Takes</span>
+                        <span className="text-[10px] font-bold uppercase tracking-wider bg-red-600 text-white px-1.5 py-0.5 rounded">Experiment</span>
+                        <span className="text-stone-400 text-xs">
+                          Opinionated and controversial voices. Selecting any of these switches the edition to the Hot Takes theme.
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-2">{hot.map(s => pill(s, true))}</div>
+                      {hasHot && (
+                        <p className="text-xs text-red-600 mt-3">
+                          Hot Takes theme on: claims are attributed to their authors, with pushback on every story.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </>
+              )
+            })()}
 
             {/* Model Provider Settings */}
             <div className="flex items-center gap-3 mb-5">
@@ -968,6 +1003,7 @@ function App() {
                 {/* Style pills */}
                 <span className="text-xs font-semibold text-stone-500 uppercase tracking-wider shrink-0">Style</span>
                 {[
+                  ...(linkedinPosts[0]?.default_style === 'hot' ? [{ id: 'hot', label: 'Hot Takes', icon: '🔥' }] : []),
                   { id: 'professional', label: 'Professional', icon: '◼' },
                   { id: 'editorial',    label: 'Editorial',    icon: '◆' },
                   { id: 'dark',         label: 'Dark',         icon: '◉' },
@@ -1114,10 +1150,11 @@ function App() {
                       <img
                         src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(item.svgs[linkedinStyle])}`}
                         alt={`LinkedIn card: ${item.card?.title || ''}`}
-                        className="w-full max-w-sm mx-auto rounded-lg border border-stone-200 shadow-sm"
+                        style={{ width: '2in', height: '2in' }}
+                        className="mx-auto rounded-lg border border-stone-200 shadow-sm"
                       />
                       <p className={`text-[11px] mt-2 text-center ${linkedinStyle === 'dark' ? 'text-slate-500' : 'text-stone-400'}`}>
-                        Pick a style above to change the card theme. PNG is 2160×2700 (4:5), the tallest ratio LinkedIn shows uncropped.
+                        Pick a style above to change the card theme. Square card, 2 in × 2 in (PNG 1200×1200 px).
                       </p>
                     </div>
                   )}

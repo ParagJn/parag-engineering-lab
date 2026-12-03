@@ -171,7 +171,7 @@ async def build_corroboration_pool(selected_ids: list[str]) -> list[dict]:
         except Exception:
             return []
 
-    results = await asyncio.gather(*(one(sid, src) for sid, src in SOURCES.items()))
+    results = await asyncio.gather(*(one(sid, src) for sid, src in SOURCES.items() if src.get("kind") != "opinion"))
     return [item for group in results for item in group]
 
 
