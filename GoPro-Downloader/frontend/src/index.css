@@ -1,0 +1,57 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --background: #f5f7fa;
+  --foreground: #111827;
+  --card: #ffffff;
+  --muted: #eef1f5;
+  --muted-foreground: #556070;
+  --border: #dfe4ec;
+  --primary: #1d63d6;
+  --primary-foreground: #ffffff;
+  --success: #0f7a43;
+  --warning: #8f5400;
+  --danger: #c0302a;
+  --ring: #1d63d6;
+}
+.dark {
+  --background: #0d1117;
+  --foreground: #e8edf4;
+  --card: #151b24;
+  --muted: #1e2632;
+  --muted-foreground: #9ba7b9;
+  --border: #2a3342;
+  --primary: #5ba3f7;
+  --primary-foreground: #08111f;
+  --success: #4cc58a;
+  --warning: #e3a948;
+  --danger: #f2837a;
+  --ring: #7db8fa;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-ring: var(--ring);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+}
+
+html { color-scheme: light; }
+html.dark { color-scheme: dark; }
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
