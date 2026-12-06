@@ -1,4 +1,4 @@
-import type { Info, Mode, TransferProgress, Video } from "./types";
+import type { Info, Mode, Policy, ScanResult, TransferProgress, Video } from "./types";
 
 /** Per-launch token the Python server embeds in the page; every /api call must send it. */
 const APP_TOKEN = document.querySelector('meta[name="app-token"]')?.getAttribute("content") ?? "";
@@ -49,6 +49,20 @@ export interface StartRequest {
 }
 export const startTransfer = (r: StartRequest) => api<{ ok: boolean }>("/api/download", r);
 export const rerunTransfer = (token: string) => api<{ ok: boolean }>("/api/download", { token, rerun: true });
+
+/** Opens the macOS Finder chooser on this computer; resolves with the chosen absolute paths ([] if cancelled). */
+export const pickLocal = (kind: "files" | "folders") => api<{ paths: string[] }>("/api/local/pick", { kind });
+export const scanLocal = (paths: string[], includeHidden: boolean) => api<ScanResult>("/api/local/scan", { paths, includeHidden });
+
+export interface UploadRequest {
+  paths: string[];
+  dest: string;
+  policy: Policy;
+  workers: number;
+  includeHidden: boolean;
+}
+export const startUpload = (r: UploadRequest) => api<{ ok: boolean; count: number; bytes: number }>("/api/upload", r);
+export const rerunUpload = () => api<{ ok: boolean }>("/api/upload", { rerun: true });
 
 export const driveAuthUrl = () => api<{ url: string }>("/api/gdrive/auth");
 export const saveDriveClient = (json: unknown) => api<{ ok: boolean; gdrive: Info["gdrive"] }>("/api/gdrive/client", json);

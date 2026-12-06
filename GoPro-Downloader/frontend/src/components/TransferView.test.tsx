@@ -7,7 +7,7 @@ const f = (o: Partial<FileState>): FileState => ({
   id: "i", name: "GX010001.MP4", status: "pending", bytes: 0, total: 1000, speed: 0, error: "", verified: false, ...o,
 });
 const prog = (o: Partial<TransferProgress>): TransferProgress => ({
-  running: false, finished: true, folder: "/tmp/x/2026-06-01", message: "", cancel: false, mode: "local", files: [], ...o,
+  running: false, finished: true, folder: "/tmp/x/2026-06-01", message: "", cancel: false, mode: "local", kind: "gopro", files: [], ...o,
 });
 const noop = () => undefined;
 const view = (p: TransferProgress, extra: Partial<Parameters<typeof TransferView>[0]> = {}) =>
@@ -42,6 +42,34 @@ describe("TransferView", () => {
   it("labels the destination for Google Drive uploads", () => {
     view(prog({ mode: "gdrive", running: true, finished: false, folder: "Google Drive: GoPro-Videos/2026-06-01", files: [f({ status: "pending" })] }));
     expect(screen.getByText(/Uploading to Google Drive/)).toBeInTheDocument();
+  });
+
+  it("describes a verified computer upload and shows checksum evidence", () => {
+    view(prog({
+      kind: "upload", mode: "gdrive", folder: "Google Drive: Uploads",
+      files: [f({ name: "Trip/a.mp4", status: "done", bytes: 1000, verified: true, check: "md5" })],
+    }));
+    expect(screen.getByText(/are in Google Drive and verified/)).toBeInTheDocument();
+    expect(screen.getByText(/checksum matches/)).toBeInTheDocument();
+    expect(screen.getByText("Trip/")).toBeInTheDocument();
+  });
+
+  it("uses the server totals and says when rows are not listed", () => {
+    view(prog({
+      running: true, finished: false, kind: "upload", mode: "gdrive", hiddenRows: 700,
+      totals: { count: 1000, bytes: 10_000, got: 2_500, done: 250, verified: 250, failed: 0, active: 3, pending: 747, speed: 50 },
+      files: [f({ status: "downloading", bytes: 10, total: 100, speed: 50 })],
+    }));
+    expect(screen.getByText(/250 of 1000 files/)).toBeInTheDocument();
+    expect(screen.getByText(/700 more are not listed/)).toBeInTheDocument();
+    expect(screen.getByText(/about 2m 30s left/)).toBeInTheDocument();
+  });
+
+  it("shows the checking state and the preparing-folders phase", () => {
+    view(prog({ running: true, finished: false, kind: "upload", mode: "gdrive", phase: "Preparing Google Drive folders…", files: [f({ status: "checking", bytes: 500, total: 1000 })] }));
+    expect(screen.getByText("Checking")).toBeInTheDocument();
+    expect(screen.getByText(/comparing checksums/)).toBeInTheDocument();
+    expect(screen.getByText(/Preparing Google Drive folders/)).toBeInTheDocument();
   });
 
   it("hides Change selection when there is no list to go back to", () => {

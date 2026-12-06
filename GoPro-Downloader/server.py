@@ -27,10 +27,14 @@ import hashlib
 import html
 import ipaddress
 import json
+import mimetypes
 import os
 import re
 import secrets
+import shutil
 import signal
+import stat
+import subprocess
 import sys
 import threading
 import time
@@ -40,7 +44,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-APP_VERSION = "2.1"
+APP_VERSION = "1.1"
 HOST = "127.0.0.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -69,6 +73,7 @@ _load_dotenv()
 PORT = int(os.environ.get("GOPRO_APP_PORT", "8100"))
 DEFAULT_DEST = os.environ.get("GOPRO_DEFAULT_DEST", "/Volumes/iCloud-Backups/GoPro-Videos")
 DEFAULT_DRIVE_DEST = os.environ.get("GOPRO_DEFAULT_DRIVE_DEST", "GoPro-Videos")
+DEFAULT_UPLOAD_DEST = os.environ.get("GOPRO_DEFAULT_UPLOAD_DEST", "Uploads")
 DEFAULT_WORKERS = 3          # files transferred at the same time
 MAX_WORKERS = 8
 MAX_BODY = 1024 * 1024       # largest JSON request we accept (1 MiB)
@@ -77,6 +82,10 @@ MAX_CONNECTIONS = 48
 RETRY_STEP = 5               # seconds of back-off per failed attempt (tests set 0)
 RETRIES = 8
 RETRYABLE = {408, 425, 429, 500, 502, 503, 504}
+MAX_UPLOAD_FILES = 20000     # most files one upload job may contain
+MAX_SOURCES = 200            # most files/folders that can be picked at once
+MAX_LIST_ENTRIES = 3000      # most entries the folder browser returns for one folder
+MAX_PROGRESS_ROWS = 300      # rows sent to the UI per poll (totals always cover every file)
 
 GOPRO_API = "https://api.gopro.com"
 GOPRO_ACCEPT = "application/vnd.gopro.jk.media+json; version=2.0.0"
@@ -131,6 +140,12 @@ def friendly(e):
         return "Network error: " + redact(e.reason, 100)
     if isinstance(e, TimeoutError):
         return "Timed out"
+    if isinstance(e, PermissionError):
+        return "Permission denied. macOS may need Files and Folders / Full Disk Access allowed for Python (System Settings > Privacy & Security)"
+    if isinstance(e, FileNotFoundError):
+        return "The file no longer exists"
+    if isinstance(e, OSError) and e.strerror:
+        return redact(e.strerror, 120)
     return redact(e, 160) or e.__class__.__name__
 
 
@@ -458,8 +473,9 @@ def gdrive_access_token(force_refresh=False):
         return tok["access_token"]
 
 
-def gdrive_request(method, url, json_body=None, headers=None):
-    """Authenticated Drive call. Returns (parsed_json, response_headers). Retries 401/429/5xx."""
+def gdrive_request(method, url, json_body=None, headers=None, raw_body=None, timeout=30, retry=True):
+    """Authenticated Drive call. Returns (parsed_json, response_headers).
+    Retries 401 (token refresh) and, when retry=True, 429/5xx. Non-idempotent creates pass retry=False."""
     force = False
     for attempt in range(4):
         h = {"Authorization": f"Bearer {gdrive_access_token(force_refresh=force)}"}
@@ -468,9 +484,11 @@ def gdrive_request(method, url, json_body=None, headers=None):
         if json_body is not None:
             data = json.dumps(json_body).encode()
             h["Content-Type"] = "application/json; charset=UTF-8"
+        elif raw_body is not None:
+            data = raw_body
         req = urllib.request.Request(url, data=data, headers=h, method=method)
         try:
-            with NOREDIR.open(req, timeout=30) as r:
+            with NOREDIR.open(req, timeout=timeout) as r:
                 raw = r.read()
                 return (json.loads(raw) if raw else {}), r.headers
         except urllib.error.HTTPError as e:
@@ -478,7 +496,7 @@ def gdrive_request(method, url, json_body=None, headers=None):
                 force = True
                 continue
             err = drive_http_error(e)
-            if err.retryable and attempt < 3:
+            if retry and err.retryable and attempt < 3:
                 time.sleep(min(2 ** attempt, 8) if RETRY_STEP else 0)
                 continue
             raise err
@@ -491,7 +509,7 @@ def _q_esc(s):
 
 def gdrive_ensure_folder(path_str, day):
     """Find or create <path_str>/<day> in Drive and return its folder id."""
-    parts = [p for p in path_str.split("/") if p] + [day]
+    parts = [p for p in path_str.split("/") if p] + ([day] if day else [])
     parent_id = "root"
     for seg in parts:
         q = (f"name = '{_q_esc(seg)}' and '{parent_id}' in parents and "
@@ -517,15 +535,41 @@ def gdrive_existing_file(folder_id, name):
     return (files[0]["id"], int(files[0].get("size") or 0)) if files else None
 
 
-def gdrive_file_size(file_id):
-    data, _ = gdrive_request("GET", f"{DRIVE_FILES_URL}/{urllib.parse.quote(file_id, safe='')}?fields=id,size")
-    return int(data["size"]) if data.get("size") is not None else None
+def gdrive_file_info(file_id):
+    """What Drive actually stored: {id, size, md5Checksum}. (Folders/Docs have no size.)"""
+    data, _ = gdrive_request("GET", f"{DRIVE_FILES_URL}/{urllib.parse.quote(file_id, safe='')}?fields=id,size,md5Checksum")
+    return data
 
 
-def gdrive_start_resumable(folder_id, name, total):
-    _, hdrs = gdrive_request("POST", DRIVE_UPLOAD_URL + "?uploadType=resumable",
-                             {"name": name, "parents": [folder_id]},
-                             {"X-Upload-Content-Length": str(total)})
+def gdrive_list_children(folder_id):
+    """Everything directly inside a folder (files and sub-folders), paged. One call per ~1000 items."""
+    out, token = [], None
+    while True:
+        params = {"q": f"'{_q_esc(folder_id)}' in parents and trashed = false", "pageSize": 1000, "spaces": "drive",
+                  "fields": "nextPageToken,files(id,name,mimeType,size,md5Checksum,modifiedTime)"}
+        if token:
+            params["pageToken"] = token
+        data, _ = gdrive_request("GET", DRIVE_FILES_URL + "?" + urllib.parse.urlencode(params))
+        out.extend(data.get("files", []))
+        token = data.get("nextPageToken")
+        if not token:
+            return out
+
+
+def gdrive_start_resumable(folder_id, name, total, meta=None, update_id=None, fields=None):
+    """Open a resumable upload session (create, or replace the content of update_id). -> session URL"""
+    body = dict(meta or {})
+    if update_id:
+        method, url = "PATCH", f"{DRIVE_UPLOAD_URL}/{urllib.parse.quote(update_id, safe='')}?uploadType=resumable"
+    else:
+        body.update({"name": name, "parents": [folder_id]})
+        method, url = "POST", DRIVE_UPLOAD_URL + "?uploadType=resumable"
+    if fields:
+        url += "&fields=" + urllib.parse.quote(fields, safe=",")
+    hdrs_in = {"X-Upload-Content-Length": str(total)}
+    if body.get("mimeType"):
+        hdrs_in["X-Upload-Content-Type"] = body["mimeType"]
+    _, hdrs = gdrive_request(method, url, body, hdrs_in)
     loc = hdrs.get("Location")
     if not loc:
         raise DriveError("Google Drive did not return an upload session URL.")
@@ -562,11 +606,19 @@ def gdrive_query_status(session_uri, total):
 # ------------------------------------------------------------------ transfer job
 LOCK = threading.RLock()
 STATE = {"running": False, "cancel": False, "folder": "", "files": [], "message": "", "finished": False,
-         "mode": "local", "last": None}
+         "mode": "local", "kind": "gopro", "phase": "", "last": None}
 
 
 class _Restart(Exception):
     pass
+
+
+class Cancelled(Exception):
+    """The user pressed Cancel while a long local operation (hashing) was running."""
+
+
+class FileChanged(Exception):
+    """A local file changed (size / modified time) after it was selected."""
 
 
 def safe(name):
@@ -576,7 +628,7 @@ def safe(name):
 
 def new_entry(name, item_id="", total=0):
     return {"id": item_id, "name": name, "status": "pending", "bytes": 0, "total": int(total or 0),
-            "speed": 0, "error": "", "verified": False}
+            "speed": 0, "error": "", "verified": False, "check": "size"}
 
 
 def wait(seconds):
@@ -659,20 +711,104 @@ def download(url, dest_path, entry, remote):
         wait(min(RETRY_STEP * attempt, 30))
 
 
-def upload_to_drive(url, folder_id, name, entry, total):
-    """Stream GoPro -> Google Drive (resumable). Drive is asked how much it really holds
-    after any hiccup, so a dropped connection can never leave a corrupt file behind."""
+# ------------------------------------------------------------------ upload sources
+class SourceExpired(Exception):
+    """The source (a signed URL) refused us: fetch a fresh link and try again."""
+
+
+class UrlSource:
+    """Bytes come from an https URL that supports Range requests (GoPro's signed links)."""
+    track_md5 = False
+    short_read = "connection closed early"
+
+    def __init__(self, url):
+        self.url = url
+
+    def open(self, offset):
+        try:
+            r = dl_open(self.url, {"Range": f"bytes={offset}-"} if offset else None)
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):
+                raise SourceExpired()
+            raise
+        return (r, 0) if (offset and r.status != 206) else (r, offset)   # server ignored Range: restarts at 0
+
+    def unchanged(self):
+        return True
+
+    def md5(self, entry):
+        return None
+
+
+class LocalSource:
+    """Bytes come from a regular file on this computer. Any change after it was selected is detected."""
+    track_md5 = True
+    short_read = "the file ended early (it changed while uploading)"
+
+    def __init__(self, path, size, mtime_ns):
+        self.path, self.size, self.mtime_ns = path, size, mtime_ns
+
+    def open(self, offset):
+        f = open(self.path, "rb")
+        try:
+            st = os.fstat(f.fileno())
+            if not stat.S_ISREG(st.st_mode) or st.st_size != self.size or st.st_mtime_ns != self.mtime_ns:
+                raise FileChanged()
+            f.seek(offset)
+        except BaseException:
+            f.close()
+            raise
+        return f, offset
+
+    def unchanged(self):
+        st = os.stat(self.path)
+        return stat.S_ISREG(st.st_mode) and st.st_size == self.size and st.st_mtime_ns == self.mtime_ns
+
+    def md5(self, entry):
+        return file_md5(self.path, entry)
+
+
+def new_md5():
+    try:
+        return hashlib.md5(usedforsecurity=False)     # Drive's checksum is MD5; used for integrity only
+    except TypeError:
+        return hashlib.md5()
+
+
+def file_md5(path, entry=None):
+    """MD5 of a local file, cancellable, reporting progress on `entry` as status 'checking'."""
+    h, done = new_md5(), 0
+    with open(path, "rb") as f:
+        while True:
+            if STATE["cancel"]:
+                raise Cancelled()
+            block = f.read(DRIVE_CHUNK)
+            if not block:
+                return h.hexdigest()
+            h.update(block)
+            done += len(block)
+            if entry is not None:
+                entry.update(status="checking", bytes=done)
+
+
+def drive_upload(src, folder_id, name, entry, total, meta=None, update_id=None):
+    """Resumable upload of `total` bytes from `src` into Drive. Drive is asked how much it really holds
+    after any hiccup, so a dropped connection can never leave a corrupt file behind.
+    -> ("ok" | "failed" | "cancelled" | "expired", local_md5 or None)"""
     sess = {"uri": None, "offset": 0}
+    fields = "id,name,size,md5Checksum" if src.track_md5 else None
+    h = new_md5() if src.track_md5 else None
+    h_off = 0                                   # bytes hashed so far; the running hash is only valid if linear
     attempt = 0
     final = None
     while True:
         if STATE["cancel"]:
-            return "cancelled"
+            return "cancelled", None
         start_offset = sess["offset"]
         err = None
         try:
             if sess["uri"] is None:
-                sess["uri"], sess["offset"] = gdrive_start_resumable(folder_id, name, total), 0
+                sess["uri"], sess["offset"] = gdrive_start_resumable(folder_id, name, total, meta, update_id, fields), 0
             offset = sess["offset"]
             if offset >= total:                     # Drive may already have everything
                 kind, val = gdrive_query_status(sess["uri"], total)
@@ -682,15 +818,10 @@ def upload_to_drive(url, folder_id, name, entry, total):
                 sess["offset"] = offset = val
                 if offset >= total:
                     raise _Restart()
-            try:
-                r = dl_open(url, {"Range": f"bytes={offset}-"} if offset else None)
-            except urllib.error.HTTPError as e:
-                if e.code in (401, 403):
-                    return "expired"
-                raise
+            r, actual = src.open(offset)
             rewound = False
             with r:
-                if offset and r.status != 206:      # source can't resume mid-file -> start over
+                if actual != offset:                # source can't resume mid-file -> start over
                     sess.update(uri=None, offset=0)
                     raise _Restart()
                 entry.update(status="downloading", total=total, bytes=offset, error="")
@@ -700,16 +831,22 @@ def upload_to_drive(url, folder_id, name, entry, total):
                     buf = bytearray()
                     while len(buf) < want:
                         if STATE["cancel"]:
-                            return "cancelled"
+                            return "cancelled", None
                         piece = r.read(min(CHUNK, want - len(buf)))
                         if not piece:
-                            raise IOError("connection closed early")
+                            raise IOError(src.short_read)
                         buf.extend(piece)
                         entry["bytes"] = offset + len(buf)
                         now = time.time()
                         if now - last > 0.5:
                             entry["speed"] = (offset + len(buf) - b0) / max(now - t0, 0.001)
                             last = now
+                    if h is not None:
+                        if offset == h_off:
+                            h.update(buf)
+                            h_off += len(buf)
+                        else:
+                            h = None                # we re-read earlier bytes: fall back to a full pass at the end
                     status, hdrs, body = gdrive_put_chunk(sess["uri"], bytes(buf), f"bytes {offset}-{offset + len(buf) - 1}/{total}")
                     if status in (200, 201):
                         final = json.loads(body) if body else {}
@@ -725,12 +862,17 @@ def upload_to_drive(url, folder_id, name, entry, total):
             if final is not None:
                 break
             err = "Drive held less data than sent; resyncing" if rewound else "Upload ended without confirmation"
+        except SourceExpired:
+            return "expired", None
+        except FileChanged:
+            entry["error"] = "The file changed while it was being uploaded. Run again to upload the new version."
+            return "failed", None
         except _Restart:
             err = "Restarting upload"
         except DriveError as e:
             if not e.retryable:
                 entry["error"] = str(e)
-                return "failed"
+                return "failed", None
             err = str(e)
         except urllib.error.HTTPError as e:
             if e.code in (404, 410):               # upload session expired
@@ -740,7 +882,7 @@ def upload_to_drive(url, folder_id, name, entry, total):
                 de = drive_http_error(e)
                 if not de.retryable:
                     entry["error"] = str(de)
-                    return "failed"
+                    return "failed", None
                 err = str(de)
         except Exception as e:
             err = friendly(e)
@@ -762,22 +904,47 @@ def upload_to_drive(url, folder_id, name, entry, total):
             attempt = 0
         attempt += 1
         if attempt > RETRIES:
-            return "failed"
+            return "failed", None
         entry.update(status="retrying", speed=0)
         log(f"[drive] {name}: retry {attempt}: {err}")
         wait(min(RETRY_STEP * attempt, 30))
 
     # Verify what Drive actually stored before calling it done.
     try:
-        size = gdrive_file_size(final["id"]) if final.get("id") else None
+        info = final if (src.track_md5 and final.get("size") is not None) else (gdrive_file_info(final["id"]) if final.get("id") else {})
+        size = int(info["size"]) if info.get("size") is not None else None
     except Exception as e:
         entry.update(status="failed", error="Uploaded, but could not verify: " + friendly(e))
-        return "failed"
+        return "failed", None
     if size != total:
         entry.update(status="failed", error=f"Verification failed: Drive has {size} of {total} bytes")
-        return "failed"
-    entry.update(status="done", bytes=total, total=total, speed=0, verified=True, error="")
-    return "ok"
+        return "failed", None
+    local_md5 = None
+    if src.track_md5:
+        try:
+            if not src.unchanged():
+                raise FileChanged()
+            remote_md5 = (info.get("md5Checksum") or "").lower()
+            if remote_md5:
+                local_md5 = h.hexdigest() if (h is not None and h_off == total) else src.md5(entry)
+                if local_md5 != remote_md5:
+                    entry.update(status="failed", error="Verification failed: the checksum in Drive does not match this file")
+                    return "failed", None
+        except Cancelled:
+            return "cancelled", None
+        except FileChanged:
+            entry.update(status="failed", error="The file changed while it was being uploaded. Run again to upload the new version.")
+            return "failed", None
+        except OSError as e:
+            entry.update(status="failed", error="Uploaded, but could not verify: " + friendly(e))
+            return "failed", None
+    entry.update(status="done", bytes=total, total=total, speed=0, verified=True, error="", check="md5" if local_md5 else "size")
+    return "ok", local_md5
+
+
+def upload_to_drive(url, folder_id, name, entry, total):
+    """Stream a GoPro file straight into Google Drive. -> "ok" | "failed" | "cancelled" | "expired" """
+    return drive_upload(UrlSource(url), folder_id, name, entry, total)[0]
 
 
 class Ctx:
@@ -924,6 +1091,359 @@ def run_job(token, day, dest, items, workers, mode):
         log(f"[job] {day} {mode}: {ok} ok, {fail} failed")
         STATE["running"] = False
         STATE["finished"] = True
+
+
+# ------------------------------------------------------- upload from this computer
+FOLDER_MIME = "application/vnd.google-apps.folder"
+HOME = os.path.realpath(os.path.expanduser("~"))
+MAX_DEPTH = 64
+JUNK_NAMES = {".DS_Store", ".localized", "Thumbs.db", "desktop.ini", ".Spotlight-V100", ".Trashes", ".fseventsd",
+              ".TemporaryItems", ".DocumentRevisions-V100", ".VolumeIcon.icns", ".apdisk", ".AppleDouble"}
+# Never uploaded, even if you pick a parent folder that contains them (credentials, keys, history, app data).
+PROTECTED_HOME = (".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".config/gcloud", "Library", ".Trash",
+                  ".npmrc", ".netrc", ".git-credentials", ".zsh_history", ".bash_history", ".claude")
+PROTECTED_ABS = tuple(os.path.join(HOME, p) for p in PROTECTED_HOME)
+PROTECTED_NAME_RE = re.compile(
+    r"^(\.env(\..*)?|\.gdrive_token\.json|client_secret.*\.json|id_(rsa|dsa|ecdsa|ed25519)|.*\.(pem|p12|pfx|keychain|keychain-db|kdbx))$",
+    re.I)
+SKIP_KEYS = ("hidden", "links", "protected", "junk", "special", "unreadable")
+
+
+def is_protected(full, name):
+    if PROTECTED_NAME_RE.match(name):
+        return True
+    return any(full == p or full.startswith(p + os.sep) for p in PROTECTED_ABS)
+
+
+def resolve_source(raw):
+    """Validate one picked path. -> (real_path, is_dir). Raises ValueError with a message for the UI."""
+    p = os.path.expanduser(str(raw or "").strip())
+    if not p or not os.path.isabs(p) or "\x00" in p or "\n" in p:
+        raise ValueError("Enter the full path of a file or folder, e.g. /Users/you/Movies/Trip")
+    real = os.path.realpath(p)
+    for root in DENIED_ROOTS + ("/",):
+        if real == root or (root != "/" and real.startswith(root + "/")):
+            raise ValueError(f"{os.path.basename(real) or real} is a protected system location.")
+    if is_protected(real, os.path.basename(real)):
+        raise ValueError(f"{os.path.basename(real)} holds credentials or app data and is never uploaded.")
+    try:
+        st = os.stat(real)
+    except FileNotFoundError:
+        raise ValueError(f"Not found: {os.path.basename(real)}")
+    except PermissionError:
+        raise ValueError(f"Permission denied for {os.path.basename(real)}. Allow Terminal under System Settings > Privacy & Security > Files and Folders.")
+    except OSError as e:
+        raise ValueError(f"Can't read {os.path.basename(real)}: {redact(e.strerror or e, 80)}")
+    if stat.S_ISDIR(st.st_mode):
+        return real, True
+    if stat.S_ISREG(st.st_mode):
+        return real, False
+    raise ValueError(f"{os.path.basename(real)} is not a regular file or folder.")
+
+
+def scan_local(raw_paths, include_hidden=False):
+    """Walk the picked files/folders. Symlinks are never followed; hidden, junk, protected and special files
+    are skipped and counted. -> {"files": [...], "roots": [...], "skipped": {...}, "folders": n, "bytes": n}"""
+    if not isinstance(raw_paths, list) or not raw_paths:
+        raise ValueError("Choose at least one file or folder.")
+    skipped = dict.fromkeys(SKIP_KEYS, 0)
+    files, roots, seen_roots, seen_files = [], [], set(), set()
+    totals = {"folders": 0, "bytes": 0}
+
+    def add(full, rel, st):
+        if full in seen_files:
+            return
+        if len(files) >= MAX_UPLOAD_FILES:
+            raise ValueError(f"More than {MAX_UPLOAD_FILES:,} files. Choose a smaller folder or zip it first.")
+        seen_files.add(full)
+        files.append({"path": full, "rel": rel, "size": st.st_size, "mtime_ns": st.st_mtime_ns})
+        totals["bytes"] += st.st_size
+
+    for raw in raw_paths[:MAX_SOURCES]:
+        real, is_dir = resolve_source(raw)
+        if real in seen_roots:
+            continue
+        seen_roots.add(real)
+        base = os.path.basename(real) or real.strip("/") or "root"
+        n0, b0 = len(files), totals["bytes"]
+        if not is_dir:
+            add(real, base, os.stat(real))
+        else:
+            stack = [(real, base, 0)]
+            while stack:
+                dirpath, rel, depth = stack.pop()
+                totals["folders"] += 1
+                try:
+                    with os.scandir(dirpath) as it:
+                        entries = sorted(it, key=lambda e: e.name)
+                except OSError:
+                    skipped["unreadable"] += 1
+                    continue
+                for e in entries:
+                    name, full = e.name, os.path.join(dirpath, e.name)
+                    if name in JUNK_NAMES or name.startswith("._"):
+                        skipped["junk"] += 1
+                    elif is_protected(full, name):          # checked before "hidden": .env is protected, not merely hidden
+                        skipped["protected"] += 1
+                    elif name.startswith(".") and not include_hidden:
+                        skipped["hidden"] += 1
+                    else:
+                        try:
+                            if e.is_symlink():
+                                skipped["links"] += 1
+                            elif e.is_dir(follow_symlinks=False):
+                                if depth >= MAX_DEPTH:
+                                    skipped["unreadable"] += 1
+                                else:
+                                    stack.append((full, rel + "/" + name, depth + 1))
+                            elif e.is_file(follow_symlinks=False):
+                                add(full, rel + "/" + name, e.stat(follow_symlinks=False))
+                            else:
+                                skipped["special"] += 1
+                        except OSError:
+                            skipped["unreadable"] += 1
+        roots.append({"path": real, "name": base, "dir": is_dir, "files": len(files) - n0, "bytes": totals["bytes"] - b0})
+
+    files.sort(key=lambda f: f["rel"])
+    used = set()                     # two picked sources can produce the same name: keep both, rename the second
+    for f in files:
+        key = f["rel"].lower()
+        if key in used:
+            stem, ext = os.path.splitext(f["rel"])
+            n = 2
+            while f"{stem} ({n}){ext}".lower() in used:
+                n += 1
+            f["rel"] = f"{stem} ({n}){ext}"
+            key = f["rel"].lower()
+        used.add(key)
+    return {"files": files, "roots": roots, "skipped": skipped, "folders": totals["folders"], "bytes": totals["bytes"]}
+
+
+PICKER_LOCK = threading.Lock()
+
+
+def native_pick(kind):
+    """Open the macOS Finder chooser (multi-select) and return the chosen absolute paths ([] if cancelled)."""
+    if sys.platform != "darwin" or not shutil.which("osascript"):
+        raise ValueError("The file chooser needs macOS. Paste a path instead.")
+    if not PICKER_LOCK.acquire(blocking=False):
+        raise ValueError("A chooser window is already open.")
+    verb = "folder" if kind == "folders" else "file"
+    script = (
+        'tell application "System Events"\n'
+        "  activate\n"
+        f'  set theItems to choose {verb} with prompt "Choose what to upload to Google Drive" with multiple selections allowed\n'
+        "end tell\n"
+        "set out to {}\n"
+        "repeat with i in theItems\n"
+        "  set end of out to POSIX path of i\n"
+        "end repeat\n"
+        "set AppleScript's text item delimiters to linefeed\n"
+        "return out as text\n")
+    try:
+        r = subprocess.run(["osascript", "-"], input=script, capture_output=True, text=True, timeout=900)
+    except subprocess.TimeoutExpired:
+        return []
+    finally:
+        PICKER_LOCK.release()
+    if r.returncode != 0:
+        if "-128" in (r.stderr or "") or "canceled" in (r.stderr or "").lower():
+            return []
+        raise ValueError("The chooser could not be opened: " + redact(r.stderr or "unknown error", 120))
+    paths = []
+    for line in r.stdout.splitlines():
+        line = line.strip()
+        if line.startswith("/"):
+            paths.append(line.rstrip("/") if len(line) > 1 else line)
+    return paths[:MAX_SOURCES]
+
+
+class DriveTree:
+    """Finds or creates Drive folders for relative paths and remembers what each folder already contains,
+    so a big folder tree costs one listing call per directory (not one call per file)."""
+
+    def __init__(self, root_id):
+        self._lock = threading.RLock()
+        self._dirs = {"": (root_id, None)}      # relative path -> (folder id, {name: [items]} or None = not listed yet)
+
+    def _children(self, rel):
+        fid, kids = self._dirs[rel]
+        if kids is None:
+            kids = {}
+            for it in gdrive_list_children(fid):
+                kids.setdefault(it.get("name", ""), []).append(it)
+            self._dirs[rel] = (fid, kids)
+        return kids
+
+    def folder(self, rel):
+        """(folder_id, children_by_name) for a relative directory, creating folders as needed."""
+        with self._lock:
+            if rel in self._dirs:
+                return self._dirs[rel][0], self._children(rel)
+            parent_rel, _, name = rel.rpartition("/")
+            parent_id, parent_kids = self.folder(parent_rel)
+            hit = next((i for i in parent_kids.get(name, []) if i.get("mimeType") == FOLDER_MIME), None)
+            if hit:
+                fid, kids = hit["id"], None
+            else:
+                created, _ = gdrive_request("POST", DRIVE_FILES_URL, {"name": name, "mimeType": FOLDER_MIME, "parents": [parent_id]})
+                fid, kids = created["id"], {}
+                parent_kids.setdefault(name, []).append({"id": fid, "name": name, "mimeType": FOLDER_MIME})
+            self._dirs[rel] = (fid, kids)
+            return fid, self._children(rel)
+
+
+class UploadCtx:
+    def __init__(self, tree, policy):
+        self.tree, self.policy = tree, policy
+
+
+def _iso_mtime(ns):
+    try:
+        return dt.datetime.fromtimestamp(ns / 1e9, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+CHANGED_MSG = "The file changed after it was selected. Run again to upload the new version."
+
+
+def upload_local_file(ctx, entry, f):
+    """Upload one local file into its Drive folder (runs in a worker thread)."""
+    if STATE["cancel"]:
+        entry.update(status="cancelled")
+        return
+    rel, size = f["rel"], f["size"]
+    name = rel.rsplit("/", 1)[-1]
+    entry["total"] = size
+    src = LocalSource(f["path"], size, f["mtime_ns"])
+    try:
+        if not src.unchanged():
+            raise FileChanged()
+        folder_id, kids = ctx.tree.folder(rel.rpartition("/")[0])
+    except FileChanged:
+        entry.update(status="failed", error=CHANGED_MSG)
+        return
+    except Exception as e:
+        entry.update(status="failed", error=("Could not prepare the Drive folder: " if isinstance(e, (DriveError, urllib.error.URLError)) else "") + friendly(e))
+        return
+
+    mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+    meta = {"mimeType": mime}
+    if _iso_mtime(f["mtime_ns"]):
+        meta["modifiedTime"] = _iso_mtime(f["mtime_ns"])
+    existing = [c for c in kids.get(name, [])
+                if c.get("mimeType") != FOLDER_MIME and not str(c.get("mimeType", "")).startswith("application/vnd.google-apps.")]
+    update_id = None
+    if existing:
+        same_size = next((c for c in existing if c.get("size") is not None and int(c["size"]) == size), None)
+        if same_size:
+            try:
+                local = file_md5(f["path"], entry)
+            except Cancelled:
+                entry.update(status="cancelled", speed=0)
+                return
+            except OSError as e:
+                entry.update(status="failed", error=friendly(e))
+                return
+            remote = (same_size.get("md5Checksum") or "").lower()
+            if not remote or local == remote:
+                entry.update(status="skipped", bytes=size, total=size, speed=0, verified=True, error="", check="md5" if remote else "size")
+                return
+        if ctx.policy != "replace":
+            entry.update(status="failed", error="A different version is already in Drive (kept as it is). Choose “Replace changed files” to update it.")
+            return
+        update_id = (same_size or existing[0])["id"]
+
+    if size == 0:                                   # nothing to stream: create (or empty) the file directly
+        try:
+            if update_id:
+                info, _ = gdrive_request("PATCH", f"{DRIVE_UPLOAD_URL}/{urllib.parse.quote(update_id, safe='')}?uploadType=media&fields=id,size",
+                                         raw_body=b"", headers={"Content-Type": mime})
+            else:
+                info, _ = gdrive_request("POST", DRIVE_FILES_URL + "?fields=id,size", {"name": name, "parents": [folder_id], **meta})
+            if int(info.get("size") or 0) != 0:
+                raise DriveError("Drive reports a non-empty file")
+        except Exception as e:
+            entry.update(status="failed", error=friendly(e))
+            return
+        entry.update(status="done", bytes=0, total=0, speed=0, verified=True, error="", check="size")
+        return
+
+    result, _ = drive_upload(src, folder_id, name, entry, size, meta=meta, update_id=update_id)
+    if result == "cancelled":
+        entry.update(status="cancelled", speed=0)
+    elif result != "ok" and entry["status"] != "failed":
+        entry.update(status="failed", speed=0)
+    elif result == "failed":
+        entry["speed"] = 0
+
+
+def run_upload_job(files, dest, policy, workers):
+    entries = list(STATE["files"])
+    ok = fail = 0
+    try:
+        STATE["phase"] = "Preparing Google Drive folders…"
+        root_id = gdrive_ensure_folder(dest, "")
+        ctx = UploadCtx(DriveTree(root_id), policy)
+        STATE["phase"] = ""
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [(e, pool.submit(upload_local_file, ctx, e, f)) for e, f in zip(entries, files)]
+            for e, fut in futures:
+                try:
+                    fut.result()
+                except Exception as exc:        # one file must never take the whole job down
+                    log(f"[upload] unexpected error: {exc!r}")
+                    e.update(status="failed", speed=0, error=friendly(exc))
+        with LOCK:
+            snapshot = list(STATE["files"])
+        ok = sum(1 for x in snapshot if x["status"] in ("done", "skipped"))
+        fail = sum(1 for x in snapshot if x["status"] == "failed")
+        if STATE["cancel"]:
+            STATE["message"] = "Cancelled. Finished files are kept in Drive; run again to upload the rest."
+        elif fail:
+            STATE["message"] = f"Finished with {fail} failed file(s)."
+        else:
+            STATE["message"] = "Finished. Every file was verified against Google Drive."
+    except Exception as e:
+        log(f"[upload] error: {e!r}")
+        STATE["message"] = "Error: " + friendly(e)
+        for en in entries:
+            if en["status"] == "pending":
+                en.update(status="failed", error="Not started")
+    finally:
+        log(f"[upload] {dest}: {ok} ok, {fail} failed")
+        STATE["phase"] = ""
+        STATE["running"] = False
+        STATE["finished"] = True
+
+
+def progress_snapshot():
+    """Totals over every file, plus at most MAX_PROGRESS_ROWS rows (active and failed ones first)."""
+    with LOCK:
+        files = STATE["files"]
+        t = {"count": len(files), "bytes": 0, "got": 0, "done": 0, "skipped": 0, "verified": 0, "failed": 0, "active": 0, "pending": 0, "speed": 0.0}
+        hot, rest = [], []
+        for f in files:
+            total = f["total"] or 0
+            t["bytes"] += total
+            t["got"] += min(f["bytes"], total) if total else f["bytes"]
+            s = f["status"]
+            if s in ("done", "skipped"):
+                t["done"] += 1
+                t["skipped"] += 1 if s == "skipped" else 0
+                t["verified"] += 1 if f["verified"] else 0
+            elif s == "failed":
+                t["failed"] += 1
+            elif s in ("downloading", "checking"):
+                t["active"] += 1
+                t["speed"] += f["speed"] if s == "downloading" else 0
+            elif s == "pending":
+                t["pending"] += 1
+            (hot if s in ("downloading", "checking", "retrying", "failed") else rest).append(f)
+        rows = files if len(files) <= MAX_PROGRESS_ROWS else (hot + rest)
+        rows = [dict(f) for f in rows[:MAX_PROGRESS_ROWS]]
+        return t, rows, len(files) - len(rows)
 
 
 # ----------------------------------------------------------------- input validation
@@ -1157,18 +1677,69 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/info":
                 return self._json({"version": APP_VERSION, "defaultDest": DEFAULT_DEST, "defaultDriveDest": DEFAULT_DRIVE_DEST,
                                    "volumes": volumes(), "gdrive": gdrive_status(),
-                                   "defaultWorkers": DEFAULT_WORKERS, "maxWorkers": MAX_WORKERS})
+                                   "defaultWorkers": DEFAULT_WORKERS, "maxWorkers": MAX_WORKERS,
+                                   "defaultUploadDest": DEFAULT_UPLOAD_DEST, "home": HOME,
+                                   "canPick": sys.platform == "darwin" and bool(shutil.which("osascript")),
+                                   "maxUploadFiles": MAX_UPLOAD_FILES})
             if path == "/api/gdrive/auth":
                 try:
                     return self._json({"url": gdrive_auth_url(port)})
                 except ValueError as e:
                     raise HttpError(400, str(e))
             if path == "/api/progress":
-                with LOCK:
-                    files = [dict(f) for f in STATE["files"]]
+                totals, rows, hidden = progress_snapshot()
                 return self._json({"running": STATE["running"], "finished": STATE["finished"], "folder": STATE["folder"],
-                                   "message": STATE["message"], "cancel": STATE["cancel"], "mode": STATE["mode"], "files": files})
+                                   "message": STATE["message"], "cancel": STATE["cancel"], "mode": STATE["mode"],
+                                   "kind": STATE["kind"], "phase": STATE["phase"], "totals": totals,
+                                   "hiddenRows": hidden, "files": rows})
         raise HttpError(404, "not found")
+
+    def _scan_response(self, scan):
+        """What the UI needs to show the picked files. Full paths stay on the server side of the trust line
+        only as far as the UI needs them to start the upload."""
+        shown = scan["files"][:2000]
+        return {"roots": scan["roots"], "skipped": scan["skipped"], "folders": scan["folders"], "bytes": scan["bytes"],
+                "count": len(scan["files"]), "truncated": len(scan["files"]) > len(shown),
+                "sample": [{"rel": f["rel"], "size": f["size"]} for f in shown[:200]]}
+
+    def _start_upload(self, req):
+        last = STATE.get("last") or {}
+        if req.get("rerun"):                      # repeat the previous upload (rescans, so edits are picked up)
+            if last.get("kind") != "upload":
+                raise HttpError(400, "There is no previous upload to run again.")
+            paths, dest, policy, workers = last["paths"], last["dest"], last["policy"], last["workers"]
+            include_hidden = last.get("includeHidden", False)
+        else:
+            paths = req.get("paths")
+            policy = "replace" if req.get("policy") == "replace" else "skip"
+            include_hidden = bool(req.get("includeHidden"))
+            try:
+                workers = max(1, min(MAX_WORKERS, int(req.get("workers") or DEFAULT_WORKERS)))
+            except (TypeError, ValueError):
+                workers = DEFAULT_WORKERS
+            try:
+                dest = clean_drive_path(req.get("dest") or DEFAULT_UPLOAD_DEST)
+            except ValueError as e:
+                raise HttpError(400, str(e))
+        try:
+            scan = scan_local(paths, include_hidden)
+        except ValueError as e:
+            raise HttpError(400, str(e))
+        if not scan["files"]:
+            raise HttpError(400, "There is nothing to upload in that selection.")
+        if not gdrive_status()["connected"]:
+            raise HttpError(400, "Connect your Google Drive account first.")
+        files = scan["files"]
+        label = "Google Drive: " + (dest or "My Drive")
+        with LOCK:
+            if STATE["running"]:
+                raise HttpError(409, "A transfer is already running.")
+            STATE.update(running=True, cancel=False, finished=False, message="", folder=label, mode="gdrive", kind="upload",
+                         phase="", last={"kind": "upload", "paths": list(paths), "dest": dest, "policy": policy,
+                                         "workers": workers, "includeHidden": include_hidden},
+                         files=[new_entry(f["rel"], "", f["size"]) for f in files])
+        threading.Thread(target=run_upload_job, args=(files, dest, policy, workers), daemon=True).start()
+        return self._json({"ok": True, "count": len(files), "bytes": scan["bytes"]})
 
     # --- POST
     def _post(self):
@@ -1190,6 +1761,19 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/gdrive/disconnect":
             gdrive_disconnect()
             return self._json({"ok": True, "gdrive": gdrive_status()})
+        if path == "/api/local/pick":
+            kind = "folders" if req.get("kind") == "folders" else "files"
+            try:
+                return self._json({"paths": native_pick(kind)})
+            except ValueError as e:
+                raise HttpError(400, str(e))
+        if path == "/api/local/scan":
+            try:
+                return self._json(self._scan_response(scan_local(req.get("paths"), bool(req.get("includeHidden")))))
+            except ValueError as e:
+                raise HttpError(400, str(e))
+        if path == "/api/upload":
+            return self._start_upload(req)
         if path not in ("/api/token/test", "/api/search", "/api/download"):
             raise HttpError(404, "not found")
 
@@ -1211,6 +1795,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise HttpError(502, "Could not reach GoPro: " + friendly(e), "network")
 
         rerun = bool(req.get("rerun")) and STATE.get("last")
+        if rerun and STATE["last"].get("kind") != "gopro":
+            raise HttpError(400, "The last transfer was a computer upload - use the upload page to run it again.")
         if rerun:
             last = STATE["last"]
             day, dest, mode, items, workers = last["day"], last["dest"], last["mode"], last["items"], last["workers"]
@@ -1259,7 +1845,8 @@ class Handler(BaseHTTPRequestHandler):
             if STATE["running"]:
                 raise HttpError(409, "A transfer is already running.")
             STATE.update(running=True, cancel=False, finished=False, message="", folder=label, mode=mode,
-                         last={"day": day, "dest": dest, "mode": mode, "items": items, "workers": workers},
+                         last={"kind": "gopro", "day": day, "dest": dest, "mode": mode, "items": items, "workers": workers},
+                         kind="gopro", phase="",
                          files=[new_entry(i["filename"], i["id"], i["size"]) for i in items])
         threading.Thread(target=run_job, args=(token, day, dest, items, workers, mode), daemon=True).start()
         return self._json({"ok": True})

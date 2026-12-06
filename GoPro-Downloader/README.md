@@ -9,6 +9,7 @@ A local web app that copies every video from one day of your GoPro cloud library
 - **Live progress:** per-file and overall progress, speed and time remaining. Reloading the page picks a running transfer back up.
 - **Parallel:** several files at once (default 3, up to 8).
 - **Light / dark / system theme.**
+- **Upload from this computer (v1.1):** pick files and folders with the Finder chooser (or paste a path) and upload them to Google Drive with the folder structure kept. See [Upload from this computer](#upload-from-this-computer).
 
 ## Run
 
@@ -26,6 +27,26 @@ To rebuild after changing the UI: `./start.sh --build`.
 2. Pick the date and destination (local folder or Google Drive), then **Find videos**.
 3. Untick anything you don't want and press **Download** / **Upload**. Files land in `<target>/<YYYY-MM-DD>/`.
 4. If anything fails, **Run again** retries just those files (paste a fresh token first if yours expired).
+
+## Upload from this computer
+
+Switch to **From this computer** at the top of the page.
+
+1. **Choose folders…** / **Choose files…** opens the normal Finder chooser (multi-select). You can also type or paste a path. Everything you pick is listed, with a count and total size, and you can remove items.
+2. Pick the Google Drive folder (default `Uploads`). Your structure is kept: choosing `Trip` creates `Uploads/Trip/…`.
+3. **Upload**. Progress is per file and overall, with speed and time left.
+
+How it behaves:
+
+- **Verified:** after each upload the app compares the file's MD5 with the checksum Google stored. A file only turns green if they match. Empty files are verified by size.
+- **Safe to repeat:** a file already in Drive with the same content is skipped (matched by checksum, not just name). **Run again** therefore only sends what is new or missing. A changed file is left alone unless you choose **Replace changed files**, which updates the same Drive file in place (no duplicates).
+- **Resumable:** an interrupted upload continues from what Google confirms it holds.
+- **Edits are detected:** if a file changes while it is being uploaded (or after you picked it), it is reported as changed rather than uploaded as a mixed old/new file.
+- **Left out automatically (and counted on screen):** hidden files (unless you tick *Include hidden files*), `.DS_Store` and similar junk, symlinks/shortcuts (never followed), and special files.
+- **Never uploaded, even if you pick a parent folder:** files that look like credentials or keys (`.env`, `*.pem`, SSH keys, `.gdrive_token.json`, `client_secret*.json`, keychains) and folders such as `~/.ssh`, `~/.aws`, `~/Library`. System folders (`/System`, `/etc`, …) are refused.
+- **Limits:** up to 20,000 files per upload (zip very large trees first). One transfer runs at a time.
+- **macOS permissions:** the first time you pick Desktop, Documents, Downloads or an external drive, macOS may ask whether Terminal (or your terminal app) may access it. Allow it, or it shows *Permission denied* for those files.
+- **Google Docs/Sheets already in Drive** are never touched, and the app can only see files it created (`drive.file` scope), so it cannot read or change anything else in your Drive.
 
 ## Google Drive setup (one time)
 
@@ -53,6 +74,7 @@ Frontend commands (inside `frontend/`): `npm run dev` (hot reload; needs the Pyt
 - Google OAuth uses PKCE and a one-time `state`. Tokens are stored in `.gdrive_token.json` with mode 600; **Disconnect** also revokes the token at Google.
 - Bearer tokens are never forwarded on redirects. Download URLs must be `https` and public (set `GOPRO_DL_HOST_SUFFIXES` to also pin the allowed hosts).
 - Local target folders are checked: absolute paths only, system folders refused, free space verified before starting, and files cannot be written outside the chosen folder.
+- Uploads read files **read-only**; symlinks are never followed; credential-like files and folders are excluded at scan time and again if you pick one directly; the Finder chooser runs only from a page that holds the per-launch token.
 - Request size, item count, thread count and open connections are all capped.
 - **Frontend supply chain:** exact dependency versions pinned by `package-lock.json`; only versions published at least two weeks before they were added; install scripts disabled (`frontend/.npmrc`); `npm audit` clean at install time. Node is used to build only: nothing from `node_modules` runs at runtime.
 - `.env`, `.gdrive_token.json` and `client_secret*.json` are git-ignored.

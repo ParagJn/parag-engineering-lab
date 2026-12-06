@@ -1,4 +1,4 @@
-import type { FileState } from "./types";
+import type { FileState, TransferProgress } from "./types";
 
 export function fmtBytes(n: number): string {
   if (!n || n < 0 || !Number.isFinite(n)) return "0 B";
@@ -42,6 +42,18 @@ export interface Summary {
   active: number;
   speed: number;
   eta: number | null;
+}
+
+/** Totals for a transfer. Uses the server's totals (they cover every file even when only some rows are sent). */
+export function summaryFromProgress(p: TransferProgress): Summary {
+  const t = p.totals;
+  if (!t) return summarize(p.files);
+  const remaining = Math.max(0, t.bytes - t.got);
+  return {
+    count: t.count, total: t.bytes, got: t.got, pct: t.bytes ? (t.got / t.bytes) * 100 : 0,
+    done: t.done, verified: t.verified, failed: t.failed, active: t.active, speed: t.speed,
+    eta: t.speed > 0 ? remaining / t.speed : null,
+  };
 }
 
 export function summarize(files: FileState[]): Summary {
