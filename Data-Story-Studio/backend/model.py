@@ -236,7 +236,7 @@ def _col_meta(c: ColumnProfile, table: str) -> dict:
     return {
         "name": c.name, "label": c.label, "dtype": c.dtype, "role": c.role, "agg": c.agg, "unit": c.unit,
         "distinct": c.distinct, "missing_pct": c.missing_pct, "source": table, "geo": c.geo,
-        "ordinal": any("ordinal tier" in n for n in c.notes),
+        "ordinal": any("ordinal tier" in n for n in c.notes), "level": bool(getattr(c, "level", False)),
         "stats": {k: v for k, v in c.stats.items() if k in ("min", "max", "mean", "median", "true_share")},
     }
 
@@ -344,7 +344,9 @@ def measures(scope: dict) -> list[dict]:
         "agg": "count", "unit": {"kind": "number"}, "kind": "count",
     }]
     for c in scope["columns"]:
-        if c["role"] == "measure" and c["missing_pct"] < 0.9 and not COORD_NAME.search(c["name"].lower()):
+        st = c.get("stats") or {}
+        flat = st.get("min") is not None and st.get("min") == st.get("max")  # one value everywhere compares nothing
+        if c["role"] == "measure" and c["missing_pct"] < 0.9 and not COORD_NAME.search(c["name"].lower()) and not c.get("level") and not flat:
             out.append({"name": c["name"], "label": c["label"], "agg": c["agg"], "unit": c["unit"],
                         "kind": "sum" if c["agg"] == "sum" else "avg", "derived": c.get("derived"),
                         "lookup": bool(c.get("lookup_attr"))})
@@ -360,7 +362,7 @@ def measures(scope: dict) -> list[dict]:
             return -1  # the reading of the sliced measure itself
         if m["kind"] == "sum" and m["unit"].get("kind") == "currency":
             return 0
-        if re.search(r"(?:^|_)(revenue|sales|amount|profit|volume|quantity|units|count|total|consumption|usage|generation|kwh|mwh|visitors|users|sessions|signups)", n):
+        if re.search(r"(?:^|_)(revenue|sales|amount|profit|volume|quantity|units|count|total|market_cap|consumption|usage|generation|kwh|mwh|visitors|users|sessions|signups)", n):
             return 1
         if m.get("derived"):
             return 2

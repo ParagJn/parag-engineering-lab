@@ -3,7 +3,7 @@ import { Chart } from "../charts/Chart";
 import { useReveal } from "../lib/motion";
 import type { Panel } from "../lib/types";
 import { DataTable, panelUnits } from "./DataTable";
-import { IconCode, IconTable, IconUndo, IconWand, IconWarn, Spinner } from "./icons";
+import { IconCode, IconTable, IconUndo, IconWand, IconWarn, IconX, Spinner } from "./icons";
 
 const CHART_NAMES: Record<string, string> = {
   line: "Line",
@@ -95,6 +95,16 @@ export function PanelCard({ panel, wide, actions, isStatic, tag }: { panel: Pane
               <IconWand />
             </TabBtn>
           )}
+          {!isStatic && actions.onRemove && (
+            <button
+              onClick={() => actions.onRemove!(panel)}
+              title="Remove this chart (it moves to “more findings” at the bottom, where you can add it back)"
+              aria-label="Remove this chart from the dashboard"
+              className="p-1.5 rounded-lg text-muted hover:text-bad hover:bg-sunken transition-colors"
+            >
+              <IconX />
+            </button>
+          )}
         </div>
       </header>
 
@@ -151,11 +161,6 @@ export function PanelCard({ panel, wide, actions, isStatic, tag }: { panel: Pane
             {!!panel.history?.length && (
               <button className="inline-flex items-center gap-1 hover:text-ink" onClick={() => run(() => actions.onUndo!(panel))}>
                 <IconUndo className="w-3.5 h-3.5" /> Undo last change
-              </button>
-            )}
-            {actions.onRemove && (
-              <button className="hover:text-bad" onClick={() => actions.onRemove!(panel)}>
-                Remove from dashboard
               </button>
             )}
           </div>

@@ -108,6 +108,7 @@ export type Dashboard = {
   filters?: Filter[];
   geo?: Record<string, any>; // map boundaries used by the report's map panels
   variants?: Record<string, Record<string, Panel>>;
+  book?: unknown; // book export only: the deck plan and executive summary the pages are laid out from
 };
 
 export type Filter = { col: string; op: string; values: any[]; label?: string };

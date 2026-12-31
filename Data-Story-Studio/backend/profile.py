@@ -15,11 +15,16 @@ from dataclasses import asdict, dataclass, field
 from ingest import ColumnInfo
 
 ID_NAME = re.compile(r"(^id$|_id$|^id_|_no$|_num$|_number$|code$|_key$|uuid|guid|^ref|_ref$|ticket$|^sku|fips|^zip|postcode|postal)")
-RATE_NAME = re.compile(r"(rate|ratio|pct|percent|percentage|share|margin|score|avg|average|mean|median|index|temp|temperature|age|rating|_per_|per_|latitude|longitude|lat$|lon$|lng$|price|nps|csat|sla|discount|satisfaction|stars|grade)")
+RATE_NAME = re.compile(r"(rate|ratio|pct|percent|percentage|share|margin|score|avg|average|mean|median|index|temp|temperature|age|rating|_per_|per_|latitude|longitude|lat$|lon$|lng$|price|nps|csat|sla|discount|satisfaction|stars|grade|growth|yield|_to_equity|return_on|^roe$|^roi$|^roce$)")
 CURRENCY_NAME = re.compile(r"(revenue|sales|cost|price|amount|profit|spend|budget|income|expense|fee|(order|sale|deal|contract|invoice|gross|net|total|trade)_value|usd|aud|eur|gbp|inr|payment|salary|bill)")
 DURATION_NAME = re.compile(r"(hours?|hrs|minutes?|mins|seconds?|secs|days|duration|time_to|tat|lead_time|resolution_time|handle_time)")
 YEAR_NAME = re.compile(r"(^year$|_year$|^yr$|fiscal_year|^fy$)")
 ORDINAL_NAME = re.compile(r"(range|tier|level|band|bucket|class|grade|segment|stage)")
+# market-quote columns: a share price sits on its own scale for every stock, so adding or averaging prices across stocks says nothing
+QUOTE_CORE = re.compile(r"(previous_close|prev_close|day_high|day_low|circuit|week_(high|low)|^close$)")
+QUOTE_ALL = re.compile(r"(previous_close|prev_close|day_high|day_low|circuit|week_(high|low)|^open$|^close$|^high$|^low$|^last_price$|^ltp$|^average_price$|^avg_price$|^change$)")
+SCALE_LABEL = re.compile(r"\((cr|crore|crores|lakh|lakhs|mn|bn)\)\s*$")
+SCALE_SUFFIX = {"cr": " Cr", "crore": " Cr", "crores": " Cr", "lakh": " lakh", "lakhs": " lakh", "mn": " mn", "bn": " bn"}
 GEO_NAME = re.compile(r"(country|state|region|city|suburb|postcode|zip|province|territory|county|location)")
 
 
@@ -43,6 +48,7 @@ class ColumnProfile:
     zeros: int = 0
     negatives: int = 0
     geo: bool = False
+    level: bool = False  # a per-entity price level: kept for tables, never summed or averaged across entities
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -59,6 +65,7 @@ def profile_table(con, table: str, columns: list[ColumnInfo]) -> tuple[int, list
         out.append(_profile_column(con, table, c, rows))
     _code_twins(con, table, out)
     _apply_currency(out)
+    _mark_quotes(out)
     return rows, out
 
 
@@ -83,6 +90,18 @@ def _apply_currency(cols: list[ColumnProfile]) -> None:
         if c.unit.get("kind") == "currency" and c.unit.get("assumed"):
             c.unit = {"kind": "currency", "symbol": sym}
             c.notes.append("currency taken from the file's currency column" if sym else "mixed currencies: no symbol shown")
+
+
+def _mark_quotes(cols: list[ColumnProfile]) -> None:
+    """A table of share quotes (previous close, day high/low, circuit limits ...): its price columns are levels, not quantities."""
+    if sum(1 for c in cols if c.role == "measure" and QUOTE_CORE.search(c.name)) < 2:
+        return
+    for c in cols:
+        if c.role == "measure" and QUOTE_ALL.search(c.name):
+            c.level = True
+            c.agg = "avg"
+            c.unit = {"kind": "number"}
+            c.notes.append("a share price: every stock has its own price scale, so it is listed but not added or averaged across stocks")
 
 
 def _code_twins(con, table: str, cols: list[ColumnProfile]) -> None:
@@ -151,9 +170,15 @@ def _profile_column(con, table: str, c: ColumnInfo, rows: int) -> ColumnProfile:
         else:
             p.role = "measure"
         if p.role == "measure":
-            if c.percent:
+            label_pct = "%" in c.label and not (mn is not None and mn >= 0 and mx <= 1 and not all_int)
+            scale = SCALE_LABEL.search(c.label.lower())
+            if c.percent or label_pct:
                 p.unit = {"kind": "percent"}
                 p.agg = "avg"
+                if label_pct and not c.percent:
+                    p.notes.append("header says %: values are percentage points, averaged rather than added")
+            elif scale:
+                p.unit = {"kind": "number", "suffix": SCALE_SUFFIX[scale.group(1)]}
             elif c.currency:
                 p.unit = {"kind": "currency", "symbol": c.currency}
             elif CURRENCY_NAME.search(lname) and not RATE_NAME.search(lname.replace("price", "")):
@@ -168,6 +193,8 @@ def _profile_column(con, table: str, c: ColumnInfo, rows: int) -> ColumnProfile:
                 p.agg = "avg"
             if "price" in lname:
                 p.agg = "avg"
+            if count > 1 and mn is not None and mn == mx:
+                p.notes.append(f"every value is {mn:g}: nothing to compare, so it is left out of the analysis")
     elif c.dtype in ("date", "datetime"):
         mn, mx = con.execute(f"SELECT min({col}), max({col}) FROM {q(table)}").fetchone()
         p.stats = {"min": str(mn) if mn is not None else None, "max": str(mx) if mx is not None else None}

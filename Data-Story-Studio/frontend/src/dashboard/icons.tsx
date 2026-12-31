@@ -36,3 +36,4 @@ export const IconEye = ({ className }: P) => svg("M2 12s3.6-7 10-7 10 7 10 7-3.6
 export function Spinner({ className = "" }: P) {
   return <span className={`inline-block w-4 h-4 rounded-full border-2 border-current border-r-transparent spin ${className}`} aria-hidden="true" />;
 }
+export const IconPencil = ({ className }: P) => svg("M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4", className);

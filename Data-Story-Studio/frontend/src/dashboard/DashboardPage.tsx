@@ -6,6 +6,7 @@ import type { Dashboard, DatasetSummary, DeckChoice, Filter, Panel } from "../li
 import { AskPanel } from "./AskPanel";
 import { DeckThemePicker } from "./DeckThemePicker";
 import { ExecSummaryPanel } from "./ExecSummary";
+import { RecordsModal, type RecordsView } from "./RecordsModal";
 import type { PanelActions } from "./PanelCard";
 import { Guide } from "../setup/Guide";
 import { Banner, StoryView } from "./Story";
@@ -30,6 +31,7 @@ export function DashboardPage({ ds, onSetup, onHome, llm, onRefreshed }: { ds: D
   const [askOpen, setAskOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [deckOpen, setDeckOpen] = useState(false);
+  const [records, setRecords] = useState<RecordsView | null>(null);
   const [exporting, setExporting] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshDismissed, setRefreshDismissed] = useState(false);
@@ -100,41 +102,49 @@ export function DashboardPage({ ds, onSetup, onHome, llm, onRefreshed }: { ds: D
   };
 
   const timeCol = dash?.meta.time?.col;
-  const toggleFilter = (f: Filter) => {
-    const exists = filters.find((x) => x.col === f.col && JSON.stringify(x.values) === JSON.stringify(f.values));
-    const next = exists ? filters.filter((x) => x !== exists) : [...filters.filter((x) => x.col !== f.col), f];
-    applyFilters(next);
-  };
-
   const colLabel = (name: string) => dash?.meta.columns.find((c) => c.name === name)?.label ?? name;
 
-  const actions: PanelActions = {
-    onSelect: (p, sel) => {
-      const r = p.recipe;
-      if (sel.value === undefined || sel.value === null || sel.value === "Other") return;
-      if (sel.kind === "category" && r.dim) {
-        const values = (sel.values ?? [sel.value]).map(String);
-        toggleFilter({ col: r.dim, op: "in", values, label: `${colLabel(r.dim)}: ${sel.value}` });
-      } else if (sel.kind === "series" && r.split) {
-        toggleFilter({ col: r.split, op: "in", values: [String(sel.value)], label: `${colLabel(r.split)}: ${sel.value}` });
-      } else if (sel.kind === "period" && timeCol) {
-        const grain = p.enc?.grain ?? "month";
-        toggleFilter({ col: r.time ?? timeCol, op: "between", values: [sel.value, nextPeriod(sel.value, grain)], label: fmtPeriod(sel.value, grain) });
-      } else if (sel.kind === "cell") {
-        const next = [...filters];
-        for (const [axis, v] of [
-          [r.x, sel.value],
-          [r.y, sel.value2],
-        ] as const) {
-          if (axis?.dim && v !== undefined) {
-            const i = next.findIndex((x) => x.col === axis.dim);
-            const f = { col: axis.dim, op: "in", values: [String(v)], label: `${colLabel(axis.dim)}: ${v}` };
-            if (i >= 0) next[i] = f;
-            else next.push(f);
-          }
-        }
-        if (next.length !== filters.length || next.some((f, i) => f !== filters[i])) applyFilters(next);
+  const selectionFilters = (p: Panel, sel: { kind: string; value: any; value2?: any; values?: any[] }): Filter[] | null => {
+    const r = p.recipe;
+    if (sel.value === undefined || sel.value === null || sel.value === "Other") return null;
+    if (sel.kind === "category" && r.dim) {
+      return [{ col: r.dim, op: "in", values: (sel.values ?? [sel.value]).map(String), label: `${colLabel(r.dim)}: ${sel.value}` }];
+    }
+    if (sel.kind === "series" && r.split) return [{ col: r.split, op: "in", values: [String(sel.value)], label: `${colLabel(r.split)}: ${sel.value}` }];
+    if (sel.kind === "period" && timeCol) {
+      const grain = p.enc?.grain ?? "month";
+      return [{ col: r.time ?? timeCol, op: "between", values: [sel.value, nextPeriod(sel.value, grain)], label: fmtPeriod(sel.value, grain) }];
+    }
+    if (sel.kind === "cell") {
+      const out: Filter[] = [];
+      for (const [axis, v] of [[r.x, sel.value], [r.y, sel.value2]] as const) {
+        if (axis?.dim && v !== undefined) out.push({ col: axis.dim, op: "in", values: [String(v)], label: `${colLabel(axis.dim)}: ${v}` });
       }
+      return out.length ? out : null;
+    }
+    if (sel.kind === "bin" && r.measure) {
+      const text = String(sel.values?.[0] ?? "");
+      const lo = Number(sel.value);
+      const hi = Number(sel.value2);
+      const f: Filter = text.startsWith("≤") ? { col: r.measure, op: "lte", values: [hi] } : text.startsWith("≥") ? { col: r.measure, op: "gte", values: [lo] } : { col: r.measure, op: "between", values: [lo, hi] };
+      return [{ ...f, label: `${colLabel(r.measure)} ${text}` }];
+    }
+    if (sel.kind === "point" && r.x && r.y && sel.value2 !== undefined) {
+      return [
+        { col: r.x, op: "between", values: [sel.value, sel.value], label: `${colLabel(r.x)} = ${sel.value}` },
+        { col: r.y, op: "between", values: [sel.value2, sel.value2], label: `${colLabel(r.y)} = ${sel.value2}` },
+      ];
+    }
+    return null;
+  };
+
+  const actions: PanelActions = {
+    // a click shows the records behind it; "Filter dashboard to this" in the card narrows every panel to them
+    onSelect: (p, sel) => {
+      const picked = selectionFilters(p, sel);
+      if (!picked) return;
+      const keep = filters.filter((f) => !picked.some((x) => x.col === f.col));
+      setRecords({ title: picked.map((f) => f.label).join(" · "), filters: [...keep, ...picked], narrow: [...keep, ...picked] });
     },
     onSwitch: async (p, recipe) => {
       const np = await api.redraw(ds.id, scope!, p.id, { recipe, filters });
@@ -168,7 +178,7 @@ export function DashboardPage({ ds, onSetup, onHome, llm, onRefreshed }: { ds: D
     setPanels((cur) => ({ ...d.panels, ...Object.fromEntries(Object.entries(cur).filter(([k]) => k in d.panels && filters.length)) }));
   };
 
-  const doExport = async (kind: "html" | "pdf" | "pptx", deck?: DeckChoice) => {
+  const doExport = async (kind: "html" | "pdf" | "pptx" | "book", deck?: DeckChoice) => {
     setExporting(kind);
     setErr(null);
     try {
@@ -191,6 +201,9 @@ export function DashboardPage({ ds, onSetup, onHome, llm, onRefreshed }: { ds: D
         </button>
         <button onClick={() => doExport("pdf")} disabled={!!exporting} className="px-2.5 py-1.5 rounded-lg text-[12.5px] text-ink-2 hover:bg-sunken inline-flex items-center gap-1.5" title="Download a PDF report">
           {exporting === "pdf" ? <Spinner className="w-3.5 h-3.5" /> : <IconDownload className="w-3.5 h-3.5" />} PDF
+        </button>
+        <button onClick={() => doExport("book")} disabled={!!exporting} className="px-2.5 py-1.5 rounded-lg text-[12.5px] text-ink-2 hover:bg-sunken inline-flex items-center gap-1.5" title="Download the story as a printed-style book: cover, contents, a page per finding, decisions (PDF, light paper)">
+          {exporting === "book" ? <Spinner className="w-3.5 h-3.5" /> : <IconDownload className="w-3.5 h-3.5" />} Book
         </button>
         <button onClick={() => setDeckOpen(true)} disabled={!!exporting} className="px-2.5 py-1.5 rounded-lg text-[12.5px] text-ink-2 hover:bg-sunken inline-flex items-center gap-1.5" title="Download a 5-7 slide executive presentation (takeaway, key charts, decisions, missing evidence)">
           {exporting === "pptx" ? <Spinner className="w-3.5 h-3.5" /> : <IconDownload className="w-3.5 h-3.5" />} PPTX
@@ -284,6 +297,10 @@ export function DashboardPage({ ds, onSetup, onHome, llm, onRefreshed }: { ds: D
             panels={panels}
             actions={actions}
             filters={filters}
+            onRename={async (title) => {
+              const d = await api.layout(ds.id, scope!, { headline: { ...dash.story.headline, title } } as any);
+              setDash((cur) => (cur ? { ...cur, story: { ...cur.story, headline: { ...cur.story.headline, title: d.story.headline.title } } } : cur));
+            }}
             onClearFilter={(i) => applyFilters(i === "all" ? [] : filters.filter((_, k) => k !== i))}
             toolbar={toolbar}
           />
@@ -301,6 +318,18 @@ export function DashboardPage({ ds, onSetup, onHome, llm, onRefreshed }: { ds: D
       )}
      </div>
       <AskPanel dsId={ds.id} scope={scope!} filters={filters} open={askOpen} onClose={() => setAskOpen(false)} onPin={pin} llm={llm} />
+      {records && dash && (
+        <RecordsModal
+          dsId={ds.id}
+          scope={scope!}
+          view={records}
+          onClose={() => setRecords(null)}
+          onFilter={() => {
+            applyFilters(records.narrow);
+            setRecords(null);
+          }}
+        />
+      )}
       {deckOpen && dash && <DeckThemePicker dsId={ds.id} scope={scope!} busy={exporting === "pptx"} onChoose={(c) => doExport("pptx", c)} onClose={() => setDeckOpen(false)} />}
       {summaryOpen && dash && <ExecSummaryPanel key={`${scope}-${dash.generated}`} dsId={ds.id} scope={scope!} onClose={() => setSummaryOpen(false)} />}
     </div>

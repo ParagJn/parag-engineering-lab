@@ -27,19 +27,112 @@ def _json_ld(data: dict) -> str:
     return json.dumps(data, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
-def generate_magazine_html(magazine_data: dict, source_name: str, page_url: str = "") -> str:
+HOT_CSS = """
+/* ═══ HOT TAKES THEME ═══ */
+body.mode-hot { background: #0b0b0c; }
+.mode-hot .cover { background: #070707; }
+.mode-hot .cover::before {
+  background: radial-gradient(circle at 25% 35%, rgba(239,68,68,0.28), transparent 50%),
+              radial-gradient(circle at 75% 65%, rgba(249,115,22,0.22), transparent 50%);
+  animation: flicker 6s ease-in-out infinite;
+}
+@keyframes flicker { 0%,100% { opacity: 1; transform: translate(0,0); } 45% { opacity: .75; } 50% { opacity: 1; transform: translate(1%,-1%); } }
+.mode-hot .cover h1 {
+  font-family: 'Anton', 'Fraunces', serif;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+  line-height: 0.98;
+  background: linear-gradient(180deg, #fff 30%, #fca5a5 70%, #ef4444);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.mode-hot .cover .tagline { font-style: italic; opacity: .8; }
+.mode-hot .cover .source-badge { border-color: #ef4444; color: #fecaca; background: rgba(239,68,68,0.12); }
+.mode-hot .cover .meta { display: block; margin-bottom: 1rem; }
+.hot-stamp {
+  display: table; margin: 0 auto 1.6rem; padding: .35rem 1rem;
+  border: 2px solid #ef4444; color: #ef4444; font-weight: 800; font-size: .8rem;
+  letter-spacing: .35em; text-transform: uppercase; transform: rotate(-3deg);
+}
+.mode-hot .toc { background: #111113; }
+.mode-hot .toc-heading { color: #ef4444; border-bottom-color: #27272a; font-family: 'Anton', 'Fraunces', serif; font-weight: 400; }
+.mode-hot .toc-item { border-bottom-color: #1c1c1f; }
+.mode-hot .toc-item:hover { background: #1a1a1d; }
+.mode-hot .toc-cat { color: #71717a; }
+.mode-hot .toc-headline { color: #fafafa; }
+.mode-hot .toc-item:hover .toc-arrow { color: #ef4444; }
+.mode-hot .headline { font-family: 'Anton', 'Fraunces', serif; font-weight: 400; text-transform: uppercase; letter-spacing: .005em; line-height: 1.02; }
+.mode-hot .footer { background: #000; }
+.mode-hot .back-to-top:hover { background: #ef4444; box-shadow: 0 6px 25px rgba(239,68,68,0.45); }
+
+/* heat meter */
+.heat { display: flex; align-items: center; gap: .6rem; margin-bottom: 1.2rem; font-size: .72rem; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; }
+.heat-bars { display: inline-flex; gap: 4px; }
+.heat-bars i { display: block; width: 22px; height: 8px; border-radius: 2px; background: currentColor; opacity: .18; }
+.heat-bars i.on { opacity: 1; background: linear-gradient(90deg, #f59e0b, #ef4444); }
+
+/* claim vs pushback */
+.debate { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin: 2rem 0; border: 2px solid currentColor; }
+.debate > div { padding: 1.2rem 1.4rem; }
+.debate .d-label { font-size: .7rem; font-weight: 800; letter-spacing: .25em; text-transform: uppercase; margin-bottom: .5rem; opacity: .75; }
+.debate .d-text { font-size: 1.02rem; line-height: 1.5; font-weight: 500; }
+.debate .d-claim { border-right: 2px solid currentColor; }
+.debate .d-claim .d-label { color: #ef4444; opacity: 1; }
+.debate .d-push .d-label { color: #0ea5e9; opacity: 1; }
+@media (max-width: 640px) { .debate { grid-template-columns: 1fr; } .debate .d-claim { border-right: 0; border-bottom: 2px solid currentColor; } }
+
+/* new spread styles */
+.spread-inferno { background: radial-gradient(ellipse at 20% 0%, #7f1d1d 0%, #1c0606 55%, #0a0303 100%); color: #fef2f2; }
+.spread-inferno .headline { color: #fff; text-shadow: 0 0 40px rgba(239,68,68,.45); }
+.spread-inferno .category-label { color: #f87171; }
+.spread-inferno .pull-quote { border-color: #ef4444; color: #fecaca; }
+.spread-inferno .numeral { color: #ef4444; opacity: .22; }
+.spread-inferno .read-more { color: #fca5a5; }
+
+.spread-tabloid { background: #fde047; color: #0a0a0a; background-image: repeating-linear-gradient(-45deg, rgba(0,0,0,.05) 0 14px, transparent 14px 28px); }
+.spread-tabloid .headline { color: #0a0a0a; }
+.spread-tabloid .category-label { background: #0a0a0a; color: #fde047; display: inline-block; padding: .35rem .8rem; }
+.spread-tabloid .pull-quote { border-color: #0a0a0a; background: rgba(255,255,255,.55); padding: 1.6rem 1.4rem; }
+.spread-tabloid .numeral { color: #0a0a0a; opacity: .12; }
+.spread-tabloid .read-more { color: #0a0a0a; }
+
+.spread-verdict { background: #fafaf9; color: #18181b; border-top: 10px solid #dc2626; border-bottom: 10px solid #dc2626; }
+.spread-verdict .headline { color: #991b1b; }
+.spread-verdict .category-label { color: #dc2626; border-bottom: 2px solid #dc2626; display: inline-block; padding-bottom: .3rem; }
+.spread-verdict .pull-quote { border-color: #dc2626; }
+.spread-verdict .numeral { color: #dc2626; opacity: .12; }
+.spread-verdict .read-more { color: #991b1b; }
+
+.spread-ink { background: #f5f5f4; color: #0a0a0a; }
+.spread-ink .headline { font-size: clamp(2.6rem, 6.5vw, 5.2rem); }
+.spread-ink .category-label { color: #0a0a0a; border-top: 4px solid #0a0a0a; padding-top: .6rem; }
+.spread-ink .pull-quote { border-color: #0a0a0a; font-style: normal; font-weight: 700; }
+.spread-ink .numeral { color: #0a0a0a; opacity: .08; }
+.spread-ink .read-more { color: #0a0a0a; }
+
+.spread-ember { background: linear-gradient(160deg, #1c1917 0%, #292524 60%, #431407 100%); color: #fafaf9; }
+.spread-ember .headline { color: #fdba74; }
+.spread-ember .category-label { color: #fb923c; }
+.spread-ember .pull-quote { border-color: #f97316; color: #fed7aa; }
+.spread-ember .numeral { color: #f97316; opacity: .2; }
+.spread-ember .read-more { color: #fdba74; }
+"""
+
+
+def generate_magazine_html(magazine_data: dict, source_name: str, page_url: str = "", mode: str = "standard") -> str:
     """Generate a complete self-contained HTML magazine.
 
     `page_url` is the live URL of this edition (blank until PUBLIC_BASE_URL is configured);
     it feeds canonical, og:url and the schema.org graph.
     """
     settings = get_settings()
+    hot = mode == "hot"
     site_name = settings.site_name or "Morning Edition"
     og_image = settings.og_image_url.strip()
     page_url = (page_url or "").strip()
 
-    title = magazine_data.get("magazine_title", "Morning Edition")
-    tagline = magazine_data.get("edition_tagline", "Your daily tech briefing")
+    title = magazine_data.get("magazine_title", "Hot Takes" if hot else "Morning Edition")
+    tagline = magazine_data.get("edition_tagline", "The loudest arguments in tech" if hot else "Your daily tech briefing")
     seo_desc = magazine_data.get("seo_description", f"{title} — {tagline}. AI-curated tech news from {source_name}.")
     seo_keywords = magazine_data.get("seo_keywords", "tech news, AI, software engineering, developer tools, cybersecurity")
     stories = magazine_data.get("stories", [])
@@ -52,7 +145,7 @@ def generate_magazine_html(magazine_data: dict, source_name: str, page_url: str 
 
     spreads_html = ""
     for i, story in enumerate(stories):
-        spreads_html += _render_spread(story, i)
+        spreads_html += _render_spread(story, i, hot)
 
     # Build Table of Contents
     toc_items = ""
@@ -65,7 +158,8 @@ def generate_magazine_html(magazine_data: dict, source_name: str, page_url: str 
             "hero": "#6366f1", "midnight": "#818cf8", "rose_alert": "#e11d48",
             "terminal": "#4ade80", "academic": "#a16207", "big_stat": "#818cf8",
             "blueprint": "#2563eb", "neon": "#e879f9", "editorial": "#dc2626",
-            "sunset": "#92400e",
+            "sunset": "#92400e", "inferno": "#ef4444", "tabloid": "#facc15", "verdict": "#dc2626",
+            "ink": "#e5e5e5", "ember": "#fb923c",
         }
         accent = style_colors.get(style, "#6366f1")
         toc_items += f"""
@@ -190,7 +284,7 @@ def generate_magazine_html(magazine_data: dict, source_name: str, page_url: str 
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,100..900;1,9..144,100..900&family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,100..900;1,9..144,100..900&family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;700&family=Anton&display=swap" rel="stylesheet">
 <style>
 * {{ margin: 0; padding: 0; box-sizing: border-box; }}
 html {{ scroll-behavior: smooth; font-size: 18px; }}
@@ -609,24 +703,26 @@ body {{ font-family: 'Inter', sans-serif; overflow-x: hidden; }}
   transform: translateY(-2px);
   box-shadow: 0 6px 25px rgba(99,102,241,0.4);
 }}
+{HOT_CSS if hot else ''}
 </style>
 </head>
-<body>
+<body class="{'mode-hot' if hot else ''}">
 
 <header>
 <section class="cover" role="banner">
   <div class="cover-content">
+    {'<div class="hot-stamp">Hot Takes · Opinion &amp; Controversy</div>' if hot else ''}
     <time class="meta" datetime="{iso_date}">{_esc(date_str)}</time>
     <h1>{_esc(title)}</h1>
     <p class="tagline">{_esc(tagline)}</p>
-    <div class="source-badge">Curated from {_esc(source_name)}</div>
+    <div class="source-badge">{"Arguments drawn from" if hot else "Curated from"} {_esc(source_name)}</div>
   </div>
 </section>
 </header>
 
 <nav class="toc" id="toc">
   <div class="toc-inner">
-    <h2 class="toc-heading">In This Edition</h2>
+    <h2 class="toc-heading">{"On Today's Docket" if hot else "In This Edition"}</h2>
     {toc_items}
   </div>
 </nav>
@@ -639,7 +735,7 @@ body {{ font-family: 'Inter', sans-serif; overflow-x: hidden; }}
 
 <footer class="footer">
   <div class="logo">{_esc(site_name)}</div>
-  <p>AI-assisted editorial, written from the linked original reports. Check the sources listed under each story.</p>
+  <p>{'AI-assisted commentary on published opinion pieces. Claims are attributed to their authors, not endorsed. Read the originals and decide for yourself.' if hot else 'AI-assisted editorial, written from the linked original reports. Check the sources listed under each story.'}</p>
   <p style="margin-top:0.5rem;"><time datetime="{iso_date}">{_esc(date_str)}</time></p>
 </footer>
 
@@ -660,7 +756,7 @@ body {{ font-family: 'Inter', sans-serif; overflow-x: hidden; }}
 </html>"""
 
 
-def _render_spread(story: dict, index: int) -> str:
+def _render_spread(story: dict, index: int, hot: bool = False) -> str:
     style = story.get("spread_style", "editorial")
     headline = _esc(story.get("headline", "Untitled"))
     deck = _esc(story.get("deck", ""))
@@ -690,6 +786,27 @@ def _render_spread(story: dict, index: int) -> str:
         if todo else ""
     )
 
+    if hot:
+        todo_html = todo_html.replace("What to do now", "Test it yourself").replace("Practical takeaways", "Test it yourself")
+
+    debate = story.get("debate") or {}
+    debate_html = ""
+    if hot and isinstance(debate, dict) and debate.get("claim") and debate.get("pushback"):
+        debate_html = (
+            '<div class="debate">'
+            f'<div class="d-claim"><div class="d-label">The claim</div><div class="d-text">{_esc(debate["claim"])}</div></div>'
+            f'<div class="d-push"><div class="d-label">The pushback</div><div class="d-text">{_esc(debate["pushback"])}</div></div>'
+            "</div>"
+        )
+    heat_html = ""
+    if hot:
+        try:
+            heat = max(1, min(5, int(story.get("heat", 3))))
+        except (TypeError, ValueError):
+            heat = 3
+        bars = "".join(f'<i class="{"on" if n < heat else ""}"></i>' for n in range(5))
+        heat_html = f'<div class="heat" aria-label="Heat {heat} of 5"><span>Heat</span><span class="heat-bars">{bars}</span></div>'
+
     sources = [x for x in (story.get("sources") or []) if x.get("url")]
     if len(sources) > 1 or (sources and story.get("source_quality") == "full"):
         items = "".join(
@@ -709,12 +826,14 @@ def _render_spread(story: dict, index: int) -> str:
   <div class="spread-inner">
     {flag_html}
     <div class="category-label">{category}</div>
+    {heat_html}
     <h2 class="headline">{headline}</h2>
     <p class="deck">{deck}</p>
     {summary_html}
     <div class="body">
 {body_html}
     </div>
+    {debate_html}
     <blockquote class="pull-quote">"{pull_quote}"</blockquote>
     {todo_html}
     {sources_html}

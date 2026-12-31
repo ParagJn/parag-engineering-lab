@@ -101,6 +101,7 @@ Set `"enabled": false` to hide an app from startup. The launcher refuses to star
 | [My Own AI Assistant](My-Own-AI-Assistant) | Productivity | Personal chat assistant with document upload and session management | IBM ICA, React, FastAPI |
 | [Data Story Studio](Data-Story-Studio) | Data & Analytics | Upload CSV/Excel and get an AI-built, animated dashboard that tells the story in the data, plus an executive summary | Claude via IBM ICA, DuckDB, React, ECharts, FastAPI |
 | [Hero Motion Studio](hero-motion-studio) | Presentation Design | Turns a short brief into an animated slide hero, exported as PNG, MP4, GIF or PPTX | Claude via IBM ICA, React, Canvas, FastAPI |
+| [SVG Image MCP](SVG-Image-MCP) | Developer Tools | MCP server: a text prompt in, PNG images out at common sizes. A model writes SVG and Chromium renders it, for when no image model is available | Claude via IBM ICA, MCP, Playwright |
 | [TalentFlow](TalentFlow) | HR Intelligence | Recruiting pipeline and hiring-metrics dashboard (front-end prototype) | JavaScript, Chart.js |
 | [Architect Solutions Demo](Architect-Solutions-Demo) | Showcase | Short product videos of professional tools built while leading asset engineering services | Video |
 
@@ -164,6 +165,9 @@ Upload one or more **CSV or Excel files** and get an **animated, explorable dash
 
 ### 🟠 Hero Motion Studio
 Turns a few lines of text into an **animated hero for a presentation slide**. One accent dot drives a looping motion film: a UI toggle, the hero word, a stat (spring graph, bars, counter or progress ring), a shape morph, kinetic words, a halftone reveal and an end card. Scenes can be switched off and paced, sizes cover full, half, square and banner slides, and exports are rendered frame by frame to **PNG, MP4, GIF or a ready-made PPTX**. Claude (via IBM ICA) can write all the copy from a short brief.
+
+### 🖼️ SVG Image MCP
+A local **MCP server** that turns a text prompt into images. IBM ICA has no image model, so Claude (via IBM ICA) writes SVG, the server strips anything unsafe, and headless Chromium renders it to **PNG at common sizes** (social card, square, 16:9 hero, story, thumbnail). The tool returns file paths, and the calling project copies the image it wants. Suited to diagrams, infographic cards and abstract or typographic art, not photos. It runs over stdio, so it has no port and isn't in the launcher.
 
 ### 👥 TalentFlow
 A recruiting dashboard that makes talent acquisition workflows easier. It shows pipeline stages, candidate analytics, and hiring metrics in a clean, interactive UI. Built as a front-end prototype.
