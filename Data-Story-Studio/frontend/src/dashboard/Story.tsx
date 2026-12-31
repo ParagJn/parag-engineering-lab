@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { fmtDateTime, fmtPeriod, fmtValue } from "../lib/format";
 import { useMotion, useReveal } from "../lib/motion";
 import type { Dashboard, Filter, Insight, Panel } from "../lib/types";
+import { DataTable, panelUnits } from "./DataTable";
 import { KpiCard } from "./Kpi";
 import { PanelCard, type PanelActions } from "./PanelCard";
-import { IconFilter, IconInfo, IconPause, IconPlay, IconWarn, IconX } from "./icons";
+import { IconFilter, IconInfo, IconPause, IconPencil, IconPlay, IconWarn, IconX } from "./icons";
 
 const ROLE_TAG: Record<string, string> = {
   evidence: "The evidence",
@@ -24,6 +25,7 @@ export function StoryView({
   isStatic,
   onInspectKpi,
   toolbar,
+  onRename,
 }: {
   dash: Dashboard;
   panels: Record<string, Panel>;
@@ -33,6 +35,7 @@ export function StoryView({
   isStatic?: boolean;
   onInspectKpi?: (p: Panel) => void;
   toolbar?: React.ReactNode;
+  onRename?: (title: string) => Promise<void>;
 }) {
   const { story, meta } = dash;
   const kpis = story.kpis.map((k) => panels[k]).filter(Boolean);
@@ -43,7 +46,7 @@ export function StoryView({
 
   return (
     <div className="mx-auto max-w-[1240px] px-4 sm:px-6 pb-24">
-      <Hero dash={dash} period={period} toolbar={toolbar} />
+      <Hero dash={dash} period={period} toolbar={toolbar} onRename={isStatic ? undefined : onRename} />
 
       {dash.low_confidence && (
         <Banner tone="warn">
@@ -77,7 +80,7 @@ export function StoryView({
       )}
 
       {kpis.length > 0 && (
-        <section className={`mt-6 grid gap-3 sm:gap-4 ${kpis.length >= 4 ? "grid-cols-2 lg:grid-cols-4" : kpis.length === 3 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-1 sm:grid-cols-2"}`}>
+        <section className={`mt-6 print-avoid grid gap-3 sm:gap-4 ${kpis.length >= 4 ? "grid-cols-2 lg:grid-cols-4" : kpis.length === 3 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-1 sm:grid-cols-2"}`}>
           {kpis.map((k, i) => (
             <KpiCard key={k.id} panel={k} index={i} onInspect={() => (onInspectKpi ? onInspectKpi(k) : setInspect(k))} />
           ))}
@@ -90,7 +93,7 @@ export function StoryView({
         return (
           <section key={si} className={`mt-12 ${si > 0 ? "print-break" : ""}`}>
             <SectionHead heading={sec.heading} role={sec.role} note={sec.note} index={si} />
-            <div className="mt-5 grid gap-4 grid-cols-1 lg:grid-cols-2">
+            <div className="mt-5 grid gap-4 grid-cols-1 lg:grid-cols-2 report-grid">
               {ps.map((p, pi) => {
                 const wide = ps.length === 1 || (ps.length % 2 === 1 && pi === 0) || ["table", "small_multiples"].includes(p.chart) || (p.chart === "heatmap" && (p.x_order?.length ?? 0) > 12);
                 return (
@@ -106,6 +109,8 @@ export function StoryView({
 
       {(story.insights.length > 0 || (story.next_steps?.length ?? 0) > 0) && <Insights insights={story.insights} next={story.next_steps ?? []} panels={panels} shown={shownIds} />}
 
+      {dash.print && <Appendix dash={dash} panels={panels} />}
+
       <Provenance dash={dash} />
 
       {inspect && <KpiInspector panel={inspect} onClose={() => setInspect(null)} />}
@@ -113,7 +118,43 @@ export function StoryView({
   );
 }
 
-function Hero({ dash, period, toolbar }: { dash: Dashboard; period: string | null; toolbar?: React.ReactNode }) {
+/** Print only: the numbers behind each chart, so a printed report can be checked without the live app. */
+function Appendix({ dash, panels }: { dash: Dashboard; panels: Record<string, Panel> }) {
+  const ids = [...dash.story.sections.flatMap((s) => s.panels)].filter((id, i, a) => a.indexOf(id) === i);
+  const shown = ids.map((id) => panels[id]).filter((p) => p && p.data && p.data.rows.length && !["kpi", "table", "map", "heatmap", "scatter"].includes(p.chart));
+  if (!shown.length) return null;
+  return (
+    <section className="mt-14 print-break report-table">
+      <div className="flex items-center gap-2 text-[11.5px] font-semibold uppercase tracking-wider text-muted">
+        <span className="h-px w-6 bg-line" />
+        Appendix
+      </div>
+      <h2 className="mt-2 text-[21px] sm:text-[24px] font-semibold tracking-tight">The data behind the charts</h2>
+      <p className="mt-1.5 text-[13px] text-ink-2">Up to 15 rows per chart, as plotted. The live dashboard has every row and the query behind each view.</p>
+      <div className="mt-5 grid gap-5">
+        {shown.map((p) => (
+          <div key={p.id} className="print-avoid">
+            <h3 className="text-[13.5px] font-semibold mb-1.5">{p.title}</h3>
+            <AppendixTable p={p} />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** The panel's rows without the helper columns the chart uses internally (bin edges, counts behind a share). */
+function AppendixTable({ p }: { p: Panel }) {
+  const data = p.data!;
+  const hide = new Set(["lo", "hi", "color", "labels"]);
+  const keep = data.columns.map((_, i) => i).filter((i) => !hide.has(data.columns[i]));
+  const units = panelUnits(p);
+  const pick = <T,>(xs: T[] | undefined) => (xs ? keep.map((i) => xs[i]) : undefined);
+  const sliced = { ...data, columns: keep.map((i) => data.columns[i]), rows: data.rows.map((r) => keep.map((i) => r[i])) };
+  return <DataTable data={sliced} labels={pick(p.labels)} units={pick(units)} grain={p.enc?.grain ?? p.recipe?.grain} max={15} />;
+}
+
+function Hero({ dash, period, toolbar, onRename }: { dash: Dashboard; period: string | null; toolbar?: React.ReactNode; onRename?: (title: string) => Promise<void> }) {
   const ref = useReveal<HTMLDivElement>();
   const { story, meta } = dash;
   const { animate, toggle, replay, print } = useMotion();
@@ -146,7 +187,7 @@ function Hero({ dash, period, toolbar }: { dash: Dashboard; period: string | nul
           {toolbar}
         </div>
       </div>
-      <h1 className={`mt-5 font-semibold tracking-[-0.03em] text-ink text-balance ${story.headline.title.length > 34 ? "text-[30px] sm:text-[44px] leading-[1.08] max-w-[24ch]" : "text-[40px] sm:text-[68px] leading-[1.02] max-w-[16ch] sm:max-w-[18ch]"}`}>{story.headline.title}</h1>
+      <EditableTitle title={story.headline.title} onRename={onRename} />
       <div className="mt-5 h-[3px] w-24 rounded-full bg-accent sweep" />
       {story.headline.finding && <p className="mt-5 text-[19px] sm:text-[24px] leading-snug font-medium text-ink max-w-[36ch] sm:max-w-[44ch] text-balance">{story.headline.finding}</p>}
       {story.headline.summary && <p className="mt-4 text-[15.5px] sm:text-[17px] leading-relaxed text-ink-2 max-w-[68ch]">{story.headline.summary}</p>}
@@ -184,10 +225,83 @@ function Hero({ dash, period, toolbar }: { dash: Dashboard; period: string | nul
   );
 }
 
+/** The dashboard's title; in the live app it can be renamed in place (Enter saves, Esc cancels). */
+function EditableTitle({ title, onRename }: { title: string; onRename?: (title: string) => Promise<void> }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(title);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => setValue(title), [title]);
+  useEffect(() => {
+    if (editing) {
+      input.current?.focus();
+      input.current?.select();
+    }
+  }, [editing]);
+  const size = (t: string) => (t.length > 34 ? "text-[30px] sm:text-[44px] leading-[1.08] max-w-[24ch]" : "text-[40px] sm:text-[68px] leading-[1.02] max-w-[16ch] sm:max-w-[18ch]");
+  const cls = `font-semibold tracking-[-0.03em] text-ink text-balance ${size(editing ? value : title)}`;
+  const save = async () => {
+    const next = value.replace(/\s+/g, " ").trim();
+    if (!next || next === title) {
+      setValue(title);
+      setEditing(false);
+      setErr(null);
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    try {
+      await onRename!(next);
+      setEditing(false);
+    } catch (e: any) {
+      setErr(e.message ?? "Couldn't save the title");
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!onRename) return <h1 className={`mt-5 ${cls}`}>{title}</h1>;
+  if (editing)
+    return (
+      <div className="mt-5">
+        <textarea
+          ref={input}
+          value={value}
+          rows={2}
+          maxLength={120}
+          disabled={busy}
+          aria-label="Dashboard title"
+          onChange={(e) => setValue(e.target.value)}
+          onBlur={save}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              save();
+            } else if (e.key === "Escape") {
+              setValue(title);
+              setEditing(false);
+              setErr(null);
+            }
+          }}
+          className={`${cls} w-full bg-transparent border-b-2 border-accent outline-none resize-none`}
+        />
+        <p className="mt-1 text-[12px] text-muted">{err ? <span className="text-bad">{err}</span> : "Enter to save · Esc to cancel"}</p>
+      </div>
+    );
+  return (
+    <h1 className={`group mt-5 ${cls}`}>
+      <button onClick={() => setEditing(true)} className="text-left cursor-text hover:bg-sunken/60 rounded-lg -mx-2 px-2 transition-colors no-print" title="Click to rename this dashboard" aria-label={`${title}. Click to rename`}>
+        {title}
+        <IconPencil className="inline-block ml-3 w-5 h-5 align-middle text-muted opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity" />
+      </button>
+    </h1>
+  );
+}
+
 function SectionHead({ heading, role, note, index }: { heading: string; role: string; note?: string; index: number }) {
   const ref = useReveal<HTMLDivElement>();
   return (
-    <div ref={ref} className="reveal">
+    <div ref={ref} className="reveal print-keep-next">
       <div className="flex items-center gap-2 text-[11.5px] font-semibold uppercase tracking-wider text-muted">
         <span className="tabular text-ink">{String(index + 1).padStart(2, "0")}</span>
         <span className="h-px w-6 bg-line" />

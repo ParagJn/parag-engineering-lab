@@ -94,6 +94,11 @@ const Icons = {
       <line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" />
     </svg>
   ),
+  xlogo: (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+    </svg>
+  ),
   linkedin: (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
       <path d="M16 8a6 6 0 016 6v7h-4v-7a2 2 0 00-2-2 2 2 0 00-2 2v7h-4v-7a6 6 0 016-6zM2 9h4v12H2z" />
@@ -154,6 +159,15 @@ function App() {
   const [emailSending, setEmailSending] = useState(false)
   const [emailStatus, setEmailStatus] = useState(null)
   const [pdfDownloading, setPdfDownloading] = useState(false)
+  const [xModalOpen, setXModalOpen] = useState(false)
+  // Every article generated for an edition, kept until that edition is regenerated or deleted
+  const [xHistory, setXHistory] = useState({}) // { [archiveFilename]: { items: [article], pos: number } }
+  const [xLoading, setXLoading] = useState(false)
+  const [xError, setXError] = useState(null)
+  const [xStyle, setXStyle] = useState('professional')
+  const [xPngBusy, setXPngBusy] = useState(false)
+  const xEntry = currentArchiveEntry ? xHistory[currentArchiveEntry.filename] : null
+  const xArticle = xEntry ? xEntry.items[xEntry.pos] ?? null : null
   const [linkedinModalOpen, setLinkedinModalOpen] = useState(false)
   const [linkedinPosts, setLinkedinPosts] = useState(null)
   const [linkedinLoading, setLinkedinLoading] = useState(false)
@@ -293,6 +307,7 @@ function App() {
     if (e) e.stopPropagation()
     try {
       await fetch(`/api/archive/${filename}`, { method: 'DELETE' })
+      setXHistory(h => { const { [filename]: _gone, ...rest } = h; return rest })
       // If we just deleted the currently viewed magazine, clear it
       if (currentArchiveEntry?.filename === filename) {
         setMagazineHtml(null)
@@ -307,6 +322,7 @@ function App() {
     // Delete old, then regenerate from same source(s)
     try {
       await fetch(`/api/archive/${entry.filename}`, { method: 'DELETE' })
+      setXHistory(h => { const { [entry.filename]: _gone, ...rest } = h; return rest })
       fetchArchive()
     } catch {}
     const ids = entry.source_ids || (entry.source_id ? [entry.source_id] : selectedSources)
@@ -319,6 +335,7 @@ function App() {
     try {
       await fetch('/api/archive', { method: 'DELETE' })
       setArchive([])
+      setXHistory({})
       setMagazineHtml(null)
       setCurrentArchiveEntry(null)
     } catch {}
@@ -420,6 +437,99 @@ function App() {
       setLinkedinLoading(false)
     }
   }
+
+  // Button: reopen the existing history if there is one, otherwise write the first article
+  const openXModal = () => {
+    if (!currentArchiveEntry?.filename) return
+    setXError(null)
+    setXModalOpen(true)
+    if (!xHistory[currentArchiveEntry.filename]?.items.length) generateXArticle()
+  }
+
+  // Each call picks a random story, never one already in this edition's history
+  const generateXArticle = async () => {
+    const filename = currentArchiveEntry?.filename
+    if (!filename) return
+    const items = xHistory[filename]?.items || []
+    setXModalOpen(true)
+    setXError(null)
+    setXLoading(true)
+    try {
+      const resp = await fetch(`/api/x-article/${filename}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider, exclude: items.map(a => a.story_index) }),
+      })
+      if (!resp.ok) {
+        const err = await resp.json()
+        throw new Error(err.detail || 'Failed to generate X article')
+      }
+      const a = (await resp.json()).article
+      setXHistory(h => {
+        const prev = h[filename]?.items || []
+        return { ...h, [filename]: { items: [...prev, a], pos: prev.length } }
+      })
+      if (!items.length) setXStyle(a.default_style || 'professional') // keep the user's theme choice after that
+    } catch (e) {
+      setXError(e.message)
+    } finally {
+      setXLoading(false)
+    }
+  }
+
+  const stepXHistory = (delta) => {
+    const filename = currentArchiveEntry?.filename
+    if (!filename) return
+    setXHistory(h => {
+      const e = h[filename]
+      if (!e) return h
+      const pos = Math.max(0, Math.min(e.items.length - 1, e.pos + delta))
+      return { ...h, [filename]: { ...e, pos } }
+    })
+  }
+
+  const downloadXBanner = async () => {
+    if (!xArticle) return
+    setXPngBusy(true)
+    setXError(null)
+    try {
+      const resp = await fetch('/api/x-banner/png', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ art: xArticle.art, style: xStyle, seed: xArticle.banner_seed }),
+      })
+      if (!resp.ok) throw new Error('PNG rendering failed')
+      const blob = await resp.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      const match = resp.headers.get('Content-Disposition')?.match(/filename="(.+?)"/)
+      a.href = url
+      a.download = match ? match[1] : 'x-banner.png'
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (e) {
+      setXError(e.message)
+    } finally {
+      setXPngBusy(false)
+    }
+  }
+
+  // Minimal markdown for the preview: "### " headings, **bold**, paragraphs. No HTML injection.
+  const renderXBody = (body) =>
+    body.split(/\n{2,}/).map((block, i) => {
+      const t = block.trim()
+      if (!t) return null
+      const inline = (txt) =>
+        txt.split(/(\*\*[^*]+\*\*)/g).map((part, j) =>
+          part.startsWith('**') && part.endsWith('**') && part.length > 4
+            ? <strong key={j}>{part.slice(2, -2)}</strong>
+            : part
+        )
+      if (t.startsWith('### ')) {
+        return <h4 key={i} className="font-bold text-stone-900 text-base mt-6 mb-1.5">{t.slice(4)}</h4>
+      }
+      return <p key={i} className="text-sm text-stone-700 leading-relaxed mb-3">{inline(t)}</p>
+    })
 
   const copyToClipboard = (text, index) => {
     navigator.clipboard.writeText(text).then(() => {
@@ -880,6 +990,14 @@ function App() {
                             {Icons.linkedin}
                             <span className="hidden sm:inline">LinkedIn</span>
                           </button>
+                          <button
+                            onClick={openXModal}
+                            className={`${pill} border-stone-300 hover:border-stone-400 text-stone-700 hover:text-stone-900`}
+                            title="X Article"
+                          >
+                            {Icons.xlogo}
+                            <span className="hidden sm:inline">X Article</span>
+                          </button>
                         </>
                       )}
 
@@ -979,6 +1097,157 @@ function App() {
           <span className="ml-auto">Morning Edition v1.0</span>
         </footer>
       </main>
+
+      {/* ── X Article Modal ── */}
+      {xModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm" onClick={() => setXModalOpen(false)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl mx-4 overflow-hidden flex flex-col" style={{ maxHeight: '92vh' }} onClick={e => e.stopPropagation()}>
+
+            <div className="px-6 py-5 border-b border-stone-100 flex items-center gap-3 shrink-0">
+              <span className="text-stone-800">{Icons.xlogo}</span>
+              <div>
+                <h3 className="font-semibold text-stone-800 text-lg">X Article</h3>
+                <p className="text-stone-400 text-xs mt-0.5">A first-person opinion piece on one random story, with a matching cover. Copy the text, download the banner, paste both into X.</p>
+              </div>
+              <button onClick={() => setXModalOpen(false)} className="ml-auto text-stone-400 hover:text-stone-600 p-1 rounded-lg hover:bg-stone-100 transition-colors">
+                {Icons.x}
+              </button>
+            </div>
+
+            {xArticle && (
+              <div className="px-6 py-3.5 border-b border-stone-100 bg-stone-50 flex flex-wrap items-center gap-3 shrink-0">
+                <label className="text-xs font-semibold text-stone-500 uppercase tracking-wider" htmlFor="x-theme">Banner theme</label>
+                <select
+                  id="x-theme"
+                  value={xStyle}
+                  onChange={e => setXStyle(e.target.value)}
+                  className="text-xs font-semibold border border-stone-200 rounded-lg px-3 py-1.5 bg-white text-stone-700"
+                >
+                  <option value="professional">Professional</option>
+                  <option value="editorial">Editorial</option>
+                  <option value="dark">Dark</option>
+                  <option value="hot">Hot Takes</option>
+                </select>
+                {xEntry && xEntry.items.length > 1 && (
+                  <div className="flex items-center gap-1 ml-2" aria-label="Article history">
+                    <button
+                      onClick={() => stepXHistory(-1)}
+                      disabled={xLoading || xEntry.pos === 0}
+                      className="w-7 h-7 rounded-lg border border-stone-200 bg-white text-stone-600 hover:border-stone-400 disabled:opacity-30 text-sm"
+                      title="Previous article"
+                      aria-label="Previous article"
+                    >‹</button>
+                    <span className="text-xs font-semibold text-stone-500 tabular-nums px-1">{xEntry.pos + 1} / {xEntry.items.length}</span>
+                    <button
+                      onClick={() => stepXHistory(1)}
+                      disabled={xLoading || xEntry.pos === xEntry.items.length - 1}
+                      className="w-7 h-7 rounded-lg border border-stone-200 bg-white text-stone-600 hover:border-stone-400 disabled:opacity-30 text-sm"
+                      title="Next article"
+                      aria-label="Next article"
+                    >›</button>
+                  </div>
+                )}
+                <div className="flex-1" />
+                <button
+                  onClick={generateXArticle}
+                  disabled={xLoading}
+                  className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold bg-white border border-stone-200 text-stone-600 hover:border-stone-400 hover:text-stone-900 transition-all disabled:opacity-50"
+                >
+                  {Icons.refreshLg}
+                  Pick another random story
+                </button>
+              </div>
+            )}
+
+            <div className="flex-1 overflow-y-auto px-6 py-5">
+              {xLoading && (
+                <div className="flex flex-col items-center justify-center py-16 gap-3 text-stone-500 text-sm">
+                  <svg className="animate-spin h-6 w-6" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
+                  Picking a story, reading the original and writing the article. This can take a minute.
+                </div>
+              )}
+              {xError && (
+                <div className="bg-red-50 border border-red-200 rounded-xl px-5 py-4 text-red-600 text-sm flex items-start gap-3">
+                  <span className="text-red-400 mt-0.5">⚠</span>
+                  <span>{xError}</span>
+                </div>
+              )}
+
+              {xArticle && !xLoading && (
+                <div>
+                  {/* Banner */}
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-stone-500">Cover banner · 1920×368</span>
+                    <button
+                      onClick={downloadXBanner}
+                      disabled={xPngBusy}
+                      className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-900 text-white transition-all disabled:opacity-50 shrink-0 ml-3"
+                    >
+                      {xPngBusy ? (
+                        <svg className="animate-spin h-3.5 w-3.5" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
+                      ) : Icons.download}
+                      Download PNG
+                    </button>
+                  </div>
+                  <img
+                    src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(xArticle.svgs[xStyle] || xArticle.svgs.professional)}`}
+                    alt="Abstract cover banner for the article"
+                    className="w-full rounded-lg border border-stone-200 shadow-sm"
+                    style={{ aspectRatio: '1920 / 368' }}
+                  />
+
+                  {/* Article */}
+                  <div className="mt-6 flex items-start gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] text-stone-400 mb-1">
+                        About: {xArticle.story_headline} · {xArticle.word_count} words
+                        {xArticle.source_quality === 'full'
+                          ? ` · written from ${xArticle.sources_read.length} source${xArticle.sources_read.length === 1 ? '' : 's'}`
+                          : ' · original not readable, so this is a shorter piece'}
+                      </p>
+                      <h2 className="font-[Fraunces] text-2xl font-black text-stone-900 leading-tight">{xArticle.title}</h2>
+                      {xArticle.subtitle && <p className="text-stone-500 mt-1">{xArticle.subtitle}</p>}
+                    </div>
+                    <div className="flex gap-2 shrink-0">
+                      <button
+                        onClick={() => copyToClipboard(xArticle.title, 'x-title')}
+                        className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg transition-all ${copiedIndex === 'x-title' ? 'bg-emerald-500 text-white' : 'bg-stone-800 hover:bg-stone-900 text-white'}`}
+                      >
+                        {copiedIndex === 'x-title' ? Icons.check : Icons.copy}
+                        {copiedIndex === 'x-title' ? 'Copied!' : 'Title'}
+                      </button>
+                      <button
+                        onClick={() => copyToClipboard(xArticle.body, 'x-body')}
+                        className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg transition-all ${copiedIndex === 'x-body' ? 'bg-emerald-500 text-white' : 'bg-stone-800 hover:bg-stone-900 text-white'}`}
+                      >
+                        {copiedIndex === 'x-body' ? Icons.check : Icons.copy}
+                        {copiedIndex === 'x-body' ? 'Copied!' : 'Article'}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="mt-4 border-t border-stone-100 pt-4">{renderXBody(xArticle.body)}</div>
+
+                  {xArticle.remaining_issues?.length > 0 && (
+                    <div className="mt-4 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-xs text-amber-800">
+                      <p className="font-semibold mb-1">The automatic check still flagged this draft. Read it before posting:</p>
+                      <ul className="list-disc pl-4 space-y-0.5">{xArticle.remaining_issues.map((m, i) => <li key={i}>{m}</li>)}</ul>
+                    </div>
+                  )}
+                  <p className="text-[11px] text-stone-400 mt-4">
+                    Opinion written by AI from the linked sources. Check the facts and make it your own before posting.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="px-6 py-4 border-t border-stone-100 flex items-center justify-end shrink-0">
+              <button onClick={() => setXModalOpen(false)} className="px-5 py-2.5 rounded-xl text-sm font-medium text-stone-500 hover:text-stone-700 hover:bg-stone-100 transition-colors">
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── LinkedIn Posts Modal ── */}
       {linkedinModalOpen && (

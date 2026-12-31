@@ -173,7 +173,8 @@ def rgb(h: str) -> RGBColor:
 
 
 def _signature(dash: dict) -> str:
-    key = json.dumps({"v": PLAN_VERSION, "story": {k: dash["story"].get(k) for k in ("headline", "kpis", "sections", "insights", "next_steps")},
+    head = {k: v for k, v in (dash["story"].get("headline") or {}).items() if k != "title"}
+    key = json.dumps({"v": PLAN_VERSION, "story": {"headline": head, **{k: dash["story"].get(k) for k in ("kpis", "sections", "insights", "next_steps")}},
                       "panels": sorted(dash["panels"]), "t": [p.get("title") for p in dash["panels"].values()]},
                      sort_keys=True, default=str)
     return hashlib.sha1(key.encode()).hexdigest()[:12]
@@ -430,8 +431,84 @@ def _box(slide, x, y, w, h, fill=None, line=None, radius: float | None = None, s
     return s
 
 
+# --- text fitting: PowerPoint doesn't shrink text to its box, so estimate the height from real font metrics
+# and scale the type down until it fits. Calibri/Cambria aren't on every machine; Arial/Georgia stand in
+# (Calibri is narrower than Arial, so its estimate is scaled down to match).
+_FONT_DIRS = ("/System/Library/Fonts/Supplemental", "/Library/Fonts", "/usr/share/fonts/truetype/msttcorefonts",
+              "/usr/share/fonts/truetype/dejavu", "C:/Windows/Fonts")
+_FONT_FACE = {"Calibri": ("Arial", 0.9), "Cambria": ("Georgia", 0.96), "Arial": ("Arial", 1.0), "Georgia": ("Georgia", 1.0)}
+_font_cache: dict = {}
+_warnings: ContextVar[list | None] = ContextVar("deck_warnings", default=None)
+
+
+def _pil_font(face: str, bold: bool, size: float):
+    key = (face, bold, size)
+    if key not in _font_cache:
+        from PIL import ImageFont
+        font = None
+        for d in _FONT_DIRS:
+            for name in ((f"{face} Bold.ttf", f"{face.lower()}bd.ttf") if bold else (f"{face}.ttf", f"{face.lower()}.ttf")):
+                try:
+                    font = ImageFont.truetype(f"{d}/{name}", max(int(size * 4), 4))
+                    break
+                except OSError:
+                    continue
+            if font:
+                break
+        _font_cache[key] = font
+    return _font_cache[key]
+
+
+def _lines_needed(text: str, face: str, bold: bool, size: float, width_in: float, tighten: float) -> int:
+    font = _pil_font(face, bold, size)
+    if font is None:  # no metrics available: a rough average glyph width
+        per_line = max(1, int(width_in * 72 / (size * 0.52)))
+        return sum(max(1, math.ceil(len(part) / per_line)) for part in text.split("\n"))
+    limit = width_in * 72 * 4
+    lines = 0
+    for part in text.split("\n"):
+        cur = ""
+        n = 1
+        for word in part.split(" "):
+            trial = (cur + " " + word).strip()
+            if cur and font.getlength(trial) * tighten > limit:
+                n += 1
+                cur = word
+            else:
+                cur = trial
+        lines += n
+    return lines
+
+
+def _paras_height(paras: list, w: float, k: float, head_face: str, body_face: str) -> float:
+    total = 0.0
+    for p in paras:
+        runs = p.get("runs") or [{"t": p.get("t", "")}]
+        size = max(r.get("size", p.get("size", 14)) for r in runs) * k
+        bold = any(r.get("bold", p.get("bold", False)) for r in runs)
+        face, tighten = _FONT_FACE.get(head_face if p.get("head") else body_face, ("Arial", 1.0))
+        text = "".join(r["t"] for r in runs)
+        n = _lines_needed(text, face, bold, size, w - (0.2 if p.get("bullet") else 0), tighten)
+        total += n * size * 1.2 * p.get("spacing", 1.0) + p.get("after", 0) * k
+    return total / 72
+
+
+def _fit_scale(paras: list, w: float, h: float) -> float:
+    """1.0 when the text fits its box, else the largest scale (down to 0.7) at which it does."""
+    k = 1.0
+    while k > 0.7 and _paras_height(paras, w, k, T.font_head, T.font_body) > h * 1.02:
+        k = round(k - 0.05, 2)
+    if _paras_height(paras, w, k, T.font_head, T.font_body) > h * 1.08:
+        sink = _warnings.get()
+        if sink is not None:
+            first = next((p.get("t") or "".join(r["t"] for r in p.get("runs", [])) for p in paras), "")
+            sink.append(f"text may overflow its box: “{first[:50]}”")
+    return k
+
+
 def _text(slide, x, y, w, h, paras, anchor=MSO_ANCHOR.TOP):
     """paras: list of dicts {t, size, bold, color, bullet, after, align, italic} (or runs: [{t, bold, color}])."""
+    k = _fit_scale(paras, w, h)
     tb = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
     tf = tb.text_frame
     tf.word_wrap = True
@@ -440,7 +517,7 @@ def _text(slide, x, y, w, h, paras, anchor=MSO_ANCHOR.TOP):
     for i, p in enumerate(paras):
         para = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
         para.alignment = p.get("align", PP_ALIGN.LEFT)
-        para.space_after = Pt(p.get("after", 0))
+        para.space_after = Pt(p.get("after", 0) * k)
         para.line_spacing = p.get("spacing", 1.0)
         runs = p.get("runs") or [{"t": p["t"]}]
         for r in runs:
@@ -448,7 +525,7 @@ def _text(slide, x, y, w, h, paras, anchor=MSO_ANCHOR.TOP):
             run.text = r["t"]
             f = run.font
             f.name = T.font_head if p.get("head") else T.font_body
-            f.size = Pt(r.get("size", p.get("size", 14)))
+            f.size = Pt(round(r.get("size", p.get("size", 14)) * k * 2) / 2)
             f.bold = r.get("bold", p.get("bold", False))
             f.italic = p.get("italic", False)
             f.color.rgb = rgb(r.get("color", p.get("color", T.ink)))
@@ -889,11 +966,81 @@ def _ev_parts(sl: dict, panel: dict) -> tuple[list[str], str, str]:
     return pts[:3], cap, sl.get("so_what") or ""
 
 
+_HELPER_COLS = {"lo", "hi", "n", "color", "labels"}
+
+
+def _panel_units(p: dict) -> list:
+    cols = (p.get("data") or {}).get("columns") or []
+    if p.get("units"):
+        return p["units"]
+    return [(p.get("unit") if c in ("value", "before", "after", "delta") else {"kind": "ratio"} if c == "share" else None) for c in cols]
+
+
+def _draw_table(slide, p: dict, x: float, y: float, w: float, h: float) -> bool:
+    """A native, editable table of the panel's own rows: the stand-in for a view with no native chart form
+    (flows, regions, anything the chart code can't draw), so a slide is never left with a placeholder."""
+    data = p.get("data") or {}
+    cols, rows = data.get("columns") or [], data.get("rows") or []
+    if not rows or not cols:
+        return False
+    keep = [i for i, c in enumerate(cols) if c not in _HELPER_COLS][:5] or list(range(min(len(cols), 5)))
+    labels = p.get("labels") or [_humanize_col(c) for c in cols]
+    units = _panel_units(p)
+    row_h = 0.34
+    n = max(1, min(len(rows), int((h - 0.2) / row_h) - 1, 12))
+    try:
+        shape = slide.shapes.add_table(n + 1, len(keep), Inches(x), Inches(y), Inches(w), Inches(row_h * (n + 1)))
+    except Exception as err:
+        print(f"[deck] table fallback skipped: {err}", flush=True)
+        return False
+    tbl = shape.table
+    tbl.horz_banding = False
+    tbl.first_row = True
+    first_w = w * (0.38 if len(keep) > 2 else 0.6)
+    for j, ci in enumerate(keep):
+        tbl.columns[j].width = Inches(first_w if j == 0 else (w - first_w) / max(len(keep) - 1, 1))
+
+    def put(cell, text, bold=False, color=None, fill=None, align=PP_ALIGN.LEFT, size=11):
+        cell.margin_left = cell.margin_right = Inches(0.08)
+        cell.margin_top = cell.margin_bottom = Inches(0.03)
+        cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+        cell.fill.solid()
+        cell.fill.fore_color.rgb = rgb(fill or T.surface)
+        para = cell.text_frame.paragraphs[0]
+        para.alignment = align
+        run = para.add_run()
+        run.text = text
+        run.font.size = Pt(size)
+        run.font.bold = bold
+        run.font.name = T.font_body
+        run.font.color.rgb = rgb(color or T.ink)
+
+    for j, ci in enumerate(keep):
+        put(tbl.cell(0, j), _words(str(labels[ci] if ci < len(labels) else cols[ci]), 4), bold=True, color=T.ink2, fill=T.accent_soft,
+            align=PP_ALIGN.LEFT if j == 0 else PP_ALIGN.RIGHT)
+    for r in range(n):
+        for j, ci in enumerate(keep):
+            v = rows[r][ci]
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                text = fmt_value(v, units[ci] if ci < len(units) else None)
+            else:
+                text = _words(str(v if v is not None else "—"), 7)
+            put(tbl.cell(r + 1, j), text, align=PP_ALIGN.LEFT if j == 0 else PP_ALIGN.RIGHT, fill=T.surface if r % 2 == 0 else T.page)
+        tbl.rows[r + 1].height = Inches(row_h)
+    tbl.rows[0].height = Inches(row_h)
+    return True
+
+
+def _humanize_col(c: str) -> str:
+    return c.replace("_", " ").strip().capitalize()
+
+
 def _chart_or_note(s, panel: dict, x: float, y: float, w: float, h: float):
-    if not _draw_chart(s, panel, x, y, w, h):
-        _text(s, x + 0.2, y + 0.6, w - 0.4, max(h - 1.2, 0.5),
-              [{"t": panel.get("title", ""), "size": 22, "bold": True, "spacing": 1.0},
-               {"t": "This view works best interactively in the dashboard.", "size": 12, "color": T.muted}], anchor=MSO_ANCHOR.MIDDLE)
+    if _draw_chart(s, panel, x, y, w, h) or _draw_table(s, panel, x, y, w, h):
+        return
+    _text(s, x + 0.2, y + 0.6, w - 0.4, max(h - 1.2, 0.5),
+          [{"t": panel.get("title", ""), "size": 22, "bold": True, "spacing": 1.0},
+           {"t": "This view works best interactively in the dashboard.", "size": 12, "color": T.muted}], anchor=MSO_ANCHOR.MIDDLE)
 
 
 def _kpi_h(vsize: float, pad: float) -> float:
@@ -988,11 +1135,7 @@ def _classic_evidence(prs, sl: dict, panel: dict, footer: str, n: int):
     if cap:
         _text(s, MX + 0.3, top + 0.2, cw - 0.6, 0.45, [{"t": _words(cap, 22), "size": 11, "color": T.muted}])
         cap_h = 0.5
-    drawn = _draw_chart(s, panel, MX + 0.2, top + 0.15 + cap_h, cw - 0.4, bottom - top - 0.3 - cap_h)
-    if not drawn:
-        _text(s, MX + 0.4, top + 0.9, cw - 0.8, bottom - top - 1.4,
-              [{"t": panel.get("title", ""), "size": 24, "bold": True, "spacing": 1.0},
-               {"t": "This view works best interactively in the dashboard.", "size": 12, "color": T.muted}], anchor=MSO_ANCHOR.MIDDLE)
+    _chart_or_note(s, panel, MX + 0.2, top + 0.15 + cap_h, cw - 0.4, bottom - top - 0.3 - cap_h)
     rx = MX + cw + 0.3
     rw = W - MX - rx
     so = sl.get("so_what")
@@ -1388,17 +1531,59 @@ SLIDES = {
 
 
 def build_pptx(payload: dict, plan: dict, filters: list | None = None, design: str = DEFAULT_DESIGN,
-               palette: str = DEFAULT_PALETTE, logo: bytes | None = None) -> bytes:
+               palette: str = DEFAULT_PALETTE, logo: bytes | None = None, report: list | None = None) -> bytes:
     """payload: the dashboard (panels possibly recomputed under filters); plan: from deck_plan();
-    design / palette: ids from DESIGNS / PALETTES (unknown ids fall back to the defaults)."""
+    design / palette: ids from DESIGNS / PALETTES (unknown ids fall back to the defaults).
+    report: if given, filled with layout problems found by the post-build check (empty when the deck is clean)."""
     d, p = DESIGNS.get(design) or DESIGNS[DEFAULT_DESIGN], PALETTES.get(palette) or PALETTES[DEFAULT_PALETTE]
-    t1, t2, t3 = _design.set(d), _palette.set(p), _logo.set(logo)
+    sink: list = []
+    t1, t2, t3, t4 = _design.set(d), _palette.set(p), _logo.set(logo), _warnings.set(sink)
     try:
-        return _build(payload, plan, filters)
+        data = _build(payload, plan, filters)
     finally:
+        _warnings.reset(t4)
         _logo.reset(t3)
         _palette.reset(t2)
         _design.reset(t1)
+    if report is not None:
+        report.extend(dict.fromkeys(sink + check_deck(data)))
+    for msg in dict.fromkeys(sink):
+        print(f"[deck] layout: {msg}", flush=True)
+    return data
+
+
+def check_deck(data: bytes) -> list[str]:
+    """Structural check of a built deck, without rendering it: shapes that leave the slide, slides with nothing
+    on them, charts with no data, and text boxes that overlap a neighbouring text box."""
+    prs = Presentation(io.BytesIO(data))
+    sw, sh = prs.slide_width, prs.slide_height
+    tol = Inches(0.02)
+    out = []
+    for n, slide in enumerate(prs.slides, 1):
+        boxes = []
+        content = 0
+        for shp in slide.shapes:
+            if shp.width is None or shp.left is None:
+                continue
+            has_text = shp.has_text_frame and shp.text_frame.text.strip()
+            real = has_text or getattr(shp, "has_chart", False) or getattr(shp, "has_table", False) or shp.shape_type == 13
+            # decorative shapes (the circles that bleed off a title slide) may leave the page; content may not
+            if real and (shp.left < -tol or shp.top < -tol or shp.left + shp.width > sw + tol or shp.top + shp.height > sh + tol):
+                out.append(f"slide {n}: " + (f"“{shp.text_frame.text[:30]}”" if has_text else "a chart, table or picture") + " runs off the slide")
+            if has_text:
+                content += 1
+                boxes.append(shp)
+            elif getattr(shp, "has_chart", False) or getattr(shp, "has_table", False) or shp.shape_type == 13:
+                content += 1
+        if content == 0:
+            out.append(f"slide {n}: nothing on it")
+        for i, a in enumerate(boxes):
+            for b in boxes[i + 1:]:
+                ox = min(a.left + a.width, b.left + b.width) - max(a.left, b.left)
+                oy = min(a.top + a.height, b.top + b.height) - max(a.top, b.top)
+                if ox > Inches(0.3) and oy > Inches(0.15):
+                    out.append(f"slide {n}: “{a.text_frame.text[:30]}” overlaps “{b.text_frame.text[:30]}”")
+    return out
 
 
 def _build(payload: dict, plan: dict, filters: list | None) -> bytes:

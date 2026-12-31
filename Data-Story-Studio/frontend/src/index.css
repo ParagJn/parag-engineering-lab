@@ -136,6 +136,24 @@ body {
   .print-break {
     break-before: page;
   }
+  .print-keep-next {
+    break-after: avoid;
+  }
+  /* a report page reads best one chart wide: no half-empty rows */
+  .report-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .report-grid > * {
+    grid-column: auto !important;
+    break-inside: avoid;
+  }
+  .report-table .overflow-auto {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .report-table thead {
+    position: static !important;
+  }
   .card {
     box-shadow: none;
   }

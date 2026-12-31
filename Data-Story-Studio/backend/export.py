@@ -72,7 +72,7 @@ def safe_filename(title: str, ext: str) -> str:
     return f"{base}-{time.strftime('%Y%m%d')}.{ext}"
 
 
-async def build_pdf(html_doc: str) -> bytes:
+async def build_pdf(html_doc: str, title: str = "", book: bool = False) -> bytes:
     try:
         from playwright.async_api import async_playwright
     except ImportError as err:
@@ -83,15 +83,28 @@ async def build_pdf(html_doc: str) -> bytes:
         except Exception as err:
             raise ExportError(f"Couldn't start Chromium for PDF export ({err}). Run: playwright install chromium") from err
         try:
-            page = await browser.new_page(viewport={"width": 1280, "height": 900}, device_scale_factor=2)
+            # lay the page out at the printable width (A4 less 12mm margins = 703 CSS px) so charts are sized for the
+            # page they print on, not for a wide screen and then cut off at the edge
+            # a book is laid out on fixed A4 pages (794 CSS px wide), so it needs the full page width
+            page = await browser.new_page(viewport={"width": 794 if book else 703, "height": 1123 if book else 1000}, device_scale_factor=2)
             await page.emulate_media(media="print", reduced_motion="reduce")
             # the viewer reads #print to skip animation and expand everything
             await page.set_content(html_doc.replace('<div id="root"></div>', '<div id="root" data-print="1"></div>'),
                                    wait_until="load")
             await page.wait_for_function("window.__DASHBOARD_READY__ === true", timeout=30000)
             await page.wait_for_timeout(400)
+            if book:  # the book draws its own page numbers and margins
+                over = await page.evaluate("window.__BOOK_OVERFLOW__ || 0")
+                if over:
+                    print(f"[export] story book: {over} page(s) still overflow after shrinking to fit", flush=True)
+                return await page.pdf(width="210mm", height="297mm", print_background=True, prefer_css_page_size=True,
+                                      margin={"top": "0", "bottom": "0", "left": "0", "right": "0"})
+            foot = ('<div style="width:100%;font-size:8px;color:#898781;padding:0 12mm;display:flex;justify-content:space-between;'
+                    'font-family:-apple-system,Helvetica,Arial,sans-serif"><span>' + html.escape(title)[:90] +
+                    '</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>')
             return await page.pdf(format="A4", print_background=True, prefer_css_page_size=True,
-                                  margin={"top": "14mm", "bottom": "14mm", "left": "12mm", "right": "12mm"})
+                                  display_header_footer=True, header_template="<div></div>", footer_template=foot,
+                                  margin={"top": "14mm", "bottom": "16mm", "left": "12mm", "right": "12mm"})
         finally:
             await browser.close()
 

@@ -1,4 +1,4 @@
-import type { Analysis, AskResult, AskSession, Dashboard, DatasetListItem, DatasetSummary, DeckOptions, ExecSummary, Filter, Panel, QueryData, Story } from "./types";
+import type { Analysis, AskResult, AskSession, Dashboard, DatasetListItem, DatasetSummary, DeckOptions, ExecSummary, Filter, Panel, QueryData, Story, Unit } from "./types";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, init);
@@ -50,6 +50,8 @@ export const api = {
   dashboard: (id: string, scope: string) => req<Dashboard>(base(id, scope)),
   analyse: (id: string, scope: string) => req<Analysis>(`/datasets/${id}/analysis/${encodeURIComponent(scope)}`, { method: "POST" }),
   analysis: (id: string, scope: string) => req<Analysis>(`/datasets/${id}/analysis/${encodeURIComponent(scope)}`),
+  records: (id: string, scope: string, filters: Filter[]) =>
+    req<{ data: QueryData; total: number; labels: string[]; units: (Unit | null)[]; record_label: string }>(`${base(id, scope)}/records`, json({ filters })),
   filter: (id: string, scope: string, filters: Filter[]) => req<{ panels: Record<string, Panel> }>(`${base(id, scope)}/filter`, json({ filters })),
   ask: (id: string, scope: string, question: string, history: { role: string; text: string }[], filters: Filter[], sessionId: string) =>
     req<AskResult>(`${base(id, scope)}/ask`, json({ question, history, filters, session_id: sessionId })),
@@ -98,7 +100,7 @@ export const api = {
     const name = (res.headers.get("Content-Disposition") ?? "").match(/filename="([^"]+)"/)?.[1] ?? `executive-summary.${kind}`;
     return { blob: await res.blob(), name };
   },
-  async exportFile(id: string, scope: string, kind: "html" | "pdf" | "pptx", filters: Filter[], deck?: { design: string; palette: string; regenerate?: boolean }): Promise<{ blob: Blob; name: string }> {
+  async exportFile(id: string, scope: string, kind: "html" | "pdf" | "pptx" | "book", filters: Filter[], deck?: { design: string; palette: string; regenerate?: boolean }): Promise<{ blob: Blob; name: string }> {
     const res = await fetch(`/api${base(id, scope)}/export/${kind}${deck ? `?design=${encodeURIComponent(deck.design)}&palette=${encodeURIComponent(deck.palette)}${deck.regenerate ? "&regenerate=true" : ""}` : ""}`, json({ filters }));
     if (!res.ok) {
       let msg = `${res.status} ${res.statusText}`;

@@ -25,6 +25,8 @@ from emailer import send_magazine_email
 from linkedin import generate_linkedin_posts
 from linkedin_image import THEMES as CARD_THEMES, build_svg, render_png
 from linkedin_renderer import render_linkedin_html
+from x_article import generate_x_article
+from x_banner import build_banner_svg, render_banner_png
 
 app = FastAPI(title="Morning Edition API", version="1.0.0")
 
@@ -283,6 +285,68 @@ async def linkedin_image_png(req: LinkedInImageRequest):
         content=png,
         media_type="image/png",
         headers={"Content-Disposition": f'attachment; filename="linkedin-{stamp}-{style}.png"'},
+    )
+
+
+# ── X Article ──
+
+
+class XArticleRequest(BaseModel):
+    provider: str = "ibm_ica"
+    exclude: list[int] = []  # story indexes already shown, so "pick another" re-rolls
+
+
+@app.post("/api/x-article/{filename}")
+async def create_x_article(filename: str, req: XArticleRequest):
+    """Pick a random story from an archived edition and write an X Article about it."""
+    safe_name = os.path.basename(filename)
+    if not safe_name.endswith(".html"):
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    meta_path = os.path.join(ARCHIVE_DIR, safe_name.replace(".html", ".json"))
+    if not os.path.isfile(meta_path):
+        raise HTTPException(status_code=404, detail="Archive metadata not found")
+    with open(meta_path, "r", encoding="utf-8") as f:
+        meta = json.load(f)
+    stories = meta.get("stories")
+    if not stories:
+        raise HTTPException(status_code=422, detail="No story data found in archive. Re-generate this magazine to enable X articles.")
+    try:
+        article = await generate_x_article(
+            stories, req.provider, meta.get("title", "Morning Edition"), meta.get("mode", "standard"), req.exclude
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    return {"article": article, "magazine_title": meta.get("title", "Morning Edition")}
+
+
+class XBannerRequest(BaseModel):
+    art: dict
+    style: str = "professional"  # professional | editorial | dark | hot
+    seed: str = ""
+
+
+@app.post("/api/x-banner/svg", response_class=Response)
+async def x_banner_svg(req: XBannerRequest):
+    """Rebuild the banner as SVG (used when the theme changes)."""
+    style = req.style if req.style in CARD_THEMES else "professional"
+    return Response(content=build_banner_svg(req.art, style, req.seed), media_type="image/svg+xml")
+
+
+@app.post("/api/x-banner/png")
+async def x_banner_png(req: XBannerRequest):
+    """Render the banner to a 1920x368 PNG."""
+    style = req.style if req.style in CARD_THEMES else "professional"
+    try:
+        png = await render_banner_png(build_banner_svg(req.art, style, req.seed))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"PNG rendering failed: {e}")
+    stamp = re.sub(r"[^a-zA-Z0-9]+", "-", req.seed)[:40].strip("-").lower() or "banner"
+    return Response(
+        content=png,
+        media_type="image/png",
+        headers={"Content-Disposition": f'attachment; filename="x-banner-{stamp}-{style}-1920x368.png"'},
     )
 
 

@@ -24,6 +24,7 @@ import deck
 import maps
 from export import ExportError, build_html, build_pdf, print_pdf, safe_filename
 from panels import Ctx, RecipeError, compile_panel
+from profile import q
 from pipeline import apply_setup, dashboard_meta, generate_dashboard, get_scope, ingest_all, recompute
 import history
 from story import ask, llm_ready, redraw, setup_brief
@@ -595,8 +596,23 @@ def save_layout(ds_id: str, scope_id: str, req: LayoutReq):
     st = req.story
     for s in st.get("sections", []):
         s["panels"] = [p for p in s.get("panels", []) if p in ids]
-    st["kpis"] = [k for k in st.get("kpis", []) if k in ids]
+    if "kpis" in st:
+        st["kpis"] = [k for k in st["kpis"] if k in ids]
     dash["story"] = {**dash["story"], **{k: st[k] for k in ("sections", "kpis") if k in st}}
+    new_title = ((st.get("headline") or {}).get("title") or "").strip()
+    if new_title:
+        new_title = re.sub(r"\s+", " ", new_title)[:120]
+        dash["story"]["headline"] = {**dash["story"]["headline"], "title": new_title}
+        es = dash.get("exec_summary")
+        if es:  # the saved executive summary carries its own copy of the title
+            es["title"] = new_title
+            es["markdown"] = brief.to_markdown(es)
+    # a removed panel is not lost: it goes back to the "more findings" list, where it can be added again
+    shown = set(dash["story"].get("kpis", [])) | {p for s in dash["story"].get("sections", []) for p in s.get("panels", [])}
+    dash["unused"] = [pid for pid in dash["panels"] if pid not in shown]
+    hp = dash["story"].get("headline", {}).get("panel")
+    if hp and hp not in shown:
+        dash["story"]["headline"]["panel"] = None
     ds.save()
     return dash
 
@@ -614,6 +630,39 @@ def run_sql(ds_id: str, scope_id: str, req: SqlReq):
         return ds.query(validate_select(ds.con, req.sql), limit=1000)
     except QueryError as err:
         _fail(err)
+
+
+class RecordsReq(BaseModel):
+    filters: list[dict] = Field(default_factory=list)
+    limit: int = 2000
+
+
+_ROLE_ORDER = {"id": 0, "text": 0, "dimension": 1, "time": 2, "flag": 3, "measure": 4}
+
+
+@app.post("/api/datasets/{ds_id}/dashboards/{scope_id}/records")
+def records(ds_id: str, scope_id: str, req: RecordsReq):
+    """The rows behind a clicked bar, tile, period, cell or bin: the scope's records under the given filters."""
+    ds = _ds(ds_id)
+    scope = _scope(ds, scope_id)
+    cols = [c for c in scope["columns"] if scope["rows"] <= 1 or c.get("distinct", 2) != 1]
+    # a measure with one value on every row (all zeros, say) tells nothing; the lists stay readable without it
+    cols = [c for c in cols if not (c["role"] == "measure" and (c.get("stats") or {}).get("min") is not None
+                                    and c["stats"].get("min") == c["stats"].get("max"))]
+    cols.sort(key=lambda c: _ROLE_ORDER.get(c["role"], 5))
+    if not cols:
+        raise HTTPException(400, "No columns to show")
+    try:
+        ctx = Ctx(ds, scope, req.filters)
+        limit = max(1, min(req.limit, 5000))
+        sql = f"WITH {ctx.base()}\nSELECT {', '.join(q(c['name']) for c in cols)} FROM base"
+        data = ds.query(sql, limit=limit)
+        total = ds.scalar(f"WITH {ctx.base()}\nSELECT count(*) FROM base")
+    except (RecipeError, QueryError) as err:
+        _fail(err)
+    return {"data": data, "total": int(total), "labels": [c["label"] for c in cols],
+            "units": [c.get("unit") if (c.get("unit") or {}).get("kind") in ("percent", "ratio") else None for c in cols],
+            "record_label": scope.get("record_label", "records")}
 
 
 class ExportReq(BaseModel):
@@ -650,11 +699,33 @@ async def export_pdf(ds_id: str, scope_id: str, req: ExportReq):
     ds = _ds(ds_id)
     payload, title = _export_payload(ds, scope_id, req)
     try:
-        pdf = await build_pdf(await asyncio.to_thread(build_html, {**payload, "print": True}, title))
+        pdf = await build_pdf(await asyncio.to_thread(build_html, {**payload, "print": True}, title), title)
     except ExportError as err:
         _fail(err, 500)
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{safe_filename(title, "pdf")}"'})
+
+
+@app.post("/api/datasets/{ds_id}/dashboards/{scope_id}/export/book")
+async def export_book(ds_id: str, scope_id: str, req: ExportReq, regenerate: bool = False):
+    """The story book: the dashboard's story laid out as a printed A4 book (cover, contents, a page per finding,
+    decisions, notes). Built from the same cached deck plan and executive summary as the deck, so no figure is new."""
+    ds = _ds(ds_id)
+    payload, title = _export_payload(ds, scope_id, req)
+    dash = _dash(ds, scope_id)
+    had = bool(dash.get("deck_plan")) and bool(dash.get("exec_summary")) and not regenerate
+    plan = await deck.deck_plan(dash, regenerate)
+    summary = await brief.executive_summary(dash, regenerate)
+    if not had:
+        ds.save()
+    payload["book"] = {"plan": {k: plan.get(k) for k in ("takeaway", "glance_headline", "slides", "decisions", "next_steps", "gaps")},
+                       "summary": {k: summary.get(k) for k in ("bottom_line", "highlights", "risks", "opportunities", "metrics", "notes")}}
+    try:
+        pdf = await build_pdf(await asyncio.to_thread(build_html, {**payload, "print": True}, title), title, book=True)
+    except ExportError as err:
+        _fail(err, 500)
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{safe_filename(title + " story book", "pdf")}"'})
 
 
 def _logo_path(ds) -> Path:
@@ -723,12 +794,14 @@ async def export_pptx(ds_id: str, scope_id: str, req: ExportReq, regenerate: boo
     if plan is not dash.get("deck_plan") or not cached:
         ds.save()
     try:
-        data = deck.build_pptx(payload, plan, req.filters, design, palette, _logo_bytes(ds))
+        layout: list = []
+        data = deck.build_pptx(payload, plan, req.filters, design, palette, _logo_bytes(ds), report=layout)
     except Exception as err:
         print(f"[deck] build failed: {err!r}", flush=True)
         _fail(RuntimeError(f"Couldn't build the presentation ({err})"), 500)
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                    headers={"Content-Disposition": f'attachment; filename="{safe_filename(title, "pptx")}"'})
+                    headers={"Content-Disposition": f'attachment; filename="{safe_filename(title, "pptx")}"',
+                             "X-Deck-Layout-Issues": str(len(layout)), "Access-Control-Expose-Headers": "X-Deck-Layout-Issues"})
 
 
 def _dash(ds, scope_id: str) -> dict:

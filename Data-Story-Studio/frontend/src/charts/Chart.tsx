@@ -8,7 +8,7 @@ import { useMotion } from "../lib/motion";
 type Props = {
   panel: Panel;
   wide?: boolean;
-  onSelect?: (value: { kind: "category" | "period" | "cell" | "series"; value: any; value2?: any; values?: any[] }) => void;
+  onSelect?: (value: { kind: "category" | "period" | "cell" | "series" | "bin" | "point"; value: any; value2?: any; values?: any[] }) => void;
 };
 
 /** ECharts wrapper: animates on first view (scroll-triggered), morphs on data change, respects reduced motion. */
@@ -82,7 +82,12 @@ export function Chart({ panel, wide = false, onSelect }: Props) {
       if (!fn) return;
       if (Date.now() - lastRoam.current < 250) return;
       const p = panel;
-      if (p.chart === "heatmap") {
+      if (p.chart === "histogram") {
+        const row = p.data?.rows[e.dataIndex];
+        if (row) fn({ kind: "bin", value: row[2], value2: row[3], values: [String(row[0])] });
+      } else if (p.chart === "scatter") {
+        if (Array.isArray(e.value)) fn({ kind: "point", value: e.value[0], value2: e.value[1] });
+      } else if (p.chart === "heatmap") {
         const [xi, yi] = e.value ?? [];
         fn({ kind: "cell", value: (p.x_order ?? [])[xi], value2: (p.y_order ?? [])[yi] });
       } else if (["stacked_area", "stacked_column", "small_multiples"].includes(p.chart) || (p.chart === "line" && p.recipe?.split)) {

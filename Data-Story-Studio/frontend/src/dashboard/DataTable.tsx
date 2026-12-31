@@ -4,13 +4,14 @@ import type { Panel, QueryData, Unit } from "../lib/types";
 import { IconDownload } from "./icons";
 
 /** Sortable table over a query result; also the accessible "table view" of every chart. */
-export function DataTable({ data, labels, units, grain, max = 200, filename = "data" }: {
+export function DataTable({ data, labels, units, grain, max = 200, filename = "data", tall }: {
   data: QueryData;
   labels?: string[];
   units?: (Unit | null | undefined)[];
   grain?: string;
   max?: number;
   filename?: string;
+  tall?: boolean;
 }) {
   const [sort, setSort] = useState<{ i: number; asc: boolean } | null>(null);
   const rows = useMemo(() => {
@@ -31,9 +32,9 @@ export function DataTable({ data, labels, units, grain, max = 200, filename = "d
   const isPeriod = (i: number) => data.columns[i] === "period" && grain;
   return (
     <div>
-      <div className="overflow-auto max-h-80 rounded-lg border border-hair">
+      <div className={`overflow-auto rounded-lg border border-hair ${tall ? "max-h-[min(60vh,560px)]" : "max-h-80"}`}>
         <table className="w-full text-[12.5px]">
-          <thead className="sticky top-0 bg-sunken">
+          <thead className="sticky top-0 bg-sunken z-10">
             <tr>
               {heads.map((h, i) => (
                 <th key={i} className="text-left font-medium text-ink-2 px-3 py-2 whitespace-nowrap">
